@@ -122,6 +122,8 @@ function activate(context) {
   let floatOpen = false;
   let lastPageTargetUrls = [];
   let cachedUsage = context.globalState.get("antiHelper.usage", null);
+  let usageSyncNeeded = true;
+  let quotaClient = null;
   let cdpConnected = false;
   let polling = false;
   let pollTimer = null;
@@ -193,6 +195,8 @@ function activate(context) {
       await vscode.env.openExternal(vscode.Uri.file(msg.path));
     } else if (msg.type === "openFileDir" && typeof msg.path === "string") {
       await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(msg.path));
+    } else if (msg.type === "refreshUsage") {
+      if (quotaClient) quotaClient.triggerRefresh(0, 4000);
     } else if (msg.type === "updateConfig" && typeof msg.key === "string") {
       const c = vscode.workspace.getConfiguration("antiHelper");
       await c.update(msg.key, msg.value, vscode.ConfigurationTarget.Global);
@@ -225,6 +229,43 @@ function activate(context) {
         );
         if (res && Array.isArray(res.actions)) {
           floatActions.push(...res.actions);
+        }
+      } catch (_) {
+        // ignore
+      }
+    }
+    for (const act of floatActions) {
+      await handlePanelMessage(act, true);
+    }
+  }
+
+  async function syncUsageAndHoverTargets(pageUrls, forcePushUsage) {
+    const floatActions = [];
+    const usageJson = JSON.stringify({ usage: cachedUsage });
+    for (const wsUrl of pageUrls) {
+      try {
+        const mounted = await evaluateOnTarget(
+          wsUrl,
+          'typeof window.__antiHelperFloatSync === "function"',
+          1000
+        );
+        if (!mounted) {
+          await evaluateOnTarget(wsUrl, floatingHostJs, 1500);
+        }
+        if (!mounted || forcePushUsage) {
+          const res = await evaluateOnTarget(
+            wsUrl,
+            `window.__antiHelperFloatSync ? window.__antiHelperFloatSync(null, false, ${usageJson}) : null`,
+            1500
+          );
+          if (res && Array.isArray(res.actions)) floatActions.push(...res.actions);
+        } else {
+          const res = await evaluateOnTarget(
+            wsUrl,
+            `window.__antiHelperFloatActions && window.__antiHelperFloatActions.length > 0 && window.__antiHelperFloatSync ? window.__antiHelperFloatSync(null, false, null) : null`,
+            1000
+          );
+          if (res && Array.isArray(res.actions)) floatActions.push(...res.actions);
         }
       } catch (_) {
         // ignore
@@ -288,6 +329,7 @@ function activate(context) {
         panel = null;
       }
       floatOpen = !floatOpen;
+      if (floatOpen && quotaClient) quotaClient.triggerRefresh(0, 4000);
       await syncFloatingNow();
       return;
     }
@@ -432,8 +474,15 @@ function activate(context) {
             // skip unreachable target
           }
         }
-        if (floatOpen && pageUrls.length > 0) {
-          await syncFloatingToTargets(pageUrls);
+        if (pageUrls.length > 0) {
+          if (floatOpen) {
+            await syncFloatingToTargets(pageUrls);
+            usageSyncNeeded = false;
+          } else {
+            const needPush = usageSyncNeeded;
+            usageSyncNeeded = false;
+            await syncUsageAndHoverTargets(pageUrls, needPush);
+          }
         }
       } catch (_) {
         anyMounted = false;
@@ -471,6 +520,7 @@ function activate(context) {
 
       const connChanged = anyMounted !== cdpConnected;
       cdpConnected = anyMounted;
+      if (tr.changed && quotaClient) quotaClient.triggerRefresh(1500, 6000);
       if (connChanged) updateStatusBar();
       if (panel && (connChanged || tr.changed)) pushPanelState();
     } finally {
@@ -494,15 +544,16 @@ function activate(context) {
   }
   updateStatusBar();
 
-  pollTimer = setInterval(() => { tick(); }, 1000);
-  tick();
-
-  const quotaClient = new QuotaClient((usage) => {
+  quotaClient = new QuotaClient((usage) => {
     cachedUsage = Object.assign({}, cachedUsage || {}, usage);
+    usageSyncNeeded = true;
     context.globalState.update("antiHelper.usage", cachedUsage);
     if (panel) pushPanelState();
-  });
-  quotaClient.start(60000);
+  }, getWorkspaceRoot);
+  quotaClient.start(30000);
+
+  pollTimer = setInterval(() => { tick(); }, 1000);
+  tick();
 
   context.subscriptions.push({
     dispose: () => {

@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-An all-in-one utility extension for Antigravity IDE (v1.0.0).
+An all-in-one utility extension for Antigravity IDE (v1.0.2).
 
 ---
 

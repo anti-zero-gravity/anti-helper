@@ -891,6 +891,7 @@ function buildFloatingHostJs() {
     buildUsageHoverUI();
     renderUsageHover();
     usageHoverOpen = true;
+    post({ type: "refreshUsage" });
     usageHoverHost.style.display = "block";
     if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
       const r = anchorEl.getBoundingClientRect();

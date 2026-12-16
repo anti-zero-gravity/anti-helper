@@ -93,6 +93,7 @@ async function listCandidates() {
         extensionPort: portMatch ? parseInt(portMatch[1], 10) : 0,
         csrfToken,
         isHub: /(?:^|\s)--hub(?:\s|=|$)/i.test(commandLine),
+        commandLine,
       });
     }
     return candidates;
@@ -121,6 +122,7 @@ async function listCandidates() {
       extensionPort: portMatch ? parseInt(portMatch[1], 10) : 0,
       csrfToken,
       isHub: /(?:^|\s)--hub(?:\s|=|$)/i.test(commandLine),
+      commandLine,
     });
   }
   return candidates;
@@ -251,8 +253,31 @@ async function testPort(port, csrfToken, useTls) {
   return false;
 }
 
-async function detectConnection() {
+function candidateMatchesWorkspace(commandLine, workspaceRoot) {
+  if (!commandLine || !workspaceRoot) return false;
+  const normWs = path.resolve(workspaceRoot).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const normCmd = String(commandLine).replace(/\\/g, "/").toLowerCase();
+  const idx = normCmd.indexOf(normWs);
+  if (idx !== -1) {
+    const after = normCmd[idx + normWs.length];
+    if (!after || after === '"' || after === "'" || after === " " || after === "/") {
+      return true;
+    }
+  }
+  const slug = normWs.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (slug && normCmd.includes(slug)) return true;
+  return false;
+}
+
+async function detectConnection(workspaceRoot = null) {
   const candidates = await listCandidates();
+  if (workspaceRoot && candidates.length > 1) {
+    candidates.sort((a, b) => {
+      const aMatch = candidateMatchesWorkspace(a.commandLine, workspaceRoot) ? 1 : 0;
+      const bMatch = candidateMatchesWorkspace(b.commandLine, workspaceRoot) ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }
   for (const info of candidates) {
     const ports = await getListeningPorts(info.pid);
     const portsToTest = info.extensionPort > 0
@@ -262,7 +287,7 @@ async function detectConnection() {
     for (const port of portsToTest) {
       for (const useTls of protocols) {
         if (await testPort(port, info.csrfToken, useTls)) {
-          return { port, csrfToken: info.csrfToken, useTls };
+          return { port, csrfToken: info.csrfToken, useTls, pid: info.pid };
         }
       }
     }
@@ -270,22 +295,51 @@ async function detectConnection() {
   return null;
 }
 
-function resolveRemainingFraction(quotaInfo, resetTimeRaw) {
-  const raw = quotaInfo ? (quotaInfo.remainingFraction ?? quotaInfo.remaining_fraction) : undefined;
+function resolveRemainingFraction(quotaInfo, resetTimeRaw, nowMs = Date.now()) {
+  if (!quotaInfo || typeof quotaInfo !== "object") return undefined;
+  if (quotaInfo.disabled === true) return 0;
+  const raw = quotaInfo.remainingFraction ?? quotaInfo.remaining_fraction;
   if (raw !== undefined && raw !== null) {
     const parsed = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
-    return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : undefined;
+    if (typeof parsed === "number" && Number.isFinite(parsed)) {
+      return Math.max(0, Math.min(1, parsed));
+    }
   }
-  if (!quotaInfo) return undefined;
   const rt = typeof resetTimeRaw === "string" ? resetTimeRaw.trim() : "";
-  if (!rt) return 1;
+  if (!rt) return undefined;
   const parsedTime = Date.parse(rt);
   if (!Number.isFinite(parsedTime)) return undefined;
-  if (parsedTime === 0) return 1;
-  return parsedTime > 0 ? 0 : undefined;
+  // Proto3 omits remainingFraction when exactly 0.0; treat as 0% only if resetTime is still in the future
+  return parsedTime > nowMs ? 0 : undefined;
+}
+
+function classifyBucketWindow(bucket, nowMs = Date.now()) {
+  const win = String(bucket.window || "").trim().toLowerCase();
+  const idAndName = `${bucket.bucketId || bucket.bucket_id || ""} ${bucket.displayName || bucket.display_name || ""}`.toLowerCase();
+  if (
+    win === "5h" ||
+    /(?:^|[-_\s])5h(?:$|[-_\s])|5[-_\s]?hour|five[-_\s]?hour/.test(win) ||
+    /(?:^|[-_\s])5h(?:$|[-_\s])|5[-_\s]?hour|five[-_\s]?hour/.test(idAndName)
+  ) {
+    return "5h";
+  }
+  if (win === "weekly" || win === "7d" || /week/.test(win) || /week/.test(idAndName)) {
+    return "weekly";
+  }
+  const resetRaw = bucket.resetTime || bucket.reset_time;
+  const resetMs = typeof resetRaw === "string" ? Date.parse(resetRaw) : NaN;
+  if (Number.isFinite(resetMs) && resetMs > 0) {
+    return resetMs <= nowMs + 6 * 3600 * 1000 ? "5h" : "weekly";
+  }
+  return null;
+}
+
+function minPct(cur, next) {
+  return cur === null ? next : Math.min(cur, next);
 }
 
 function extractUsageFromResponses(quotaSummary, userStatus) {
+  const nowMs = Date.now();
   const result = {
     geminiWeekly: null,
     gemini5h: null,
@@ -293,63 +347,84 @@ function extractUsageFromResponses(quotaSummary, userStatus) {
     claude5h: null,
   };
 
-  const rawGroups = quotaSummary && quotaSummary.response && Array.isArray(quotaSummary.response.groups)
-    ? quotaSummary.response.groups
+  const summaryPayload =
+    quotaSummary && typeof quotaSummary.response === "object" && quotaSummary.response !== null
+      ? quotaSummary.response
+      : quotaSummary;
+
+  const rawGroups = summaryPayload && Array.isArray(summaryPayload.groups)
+    ? [...summaryPayload.groups]
     : [];
+  if (
+    rawGroups.length === 0 &&
+    summaryPayload &&
+    Array.isArray(summaryPayload.buckets) &&
+    summaryPayload.buckets.length > 0
+  ) {
+    rawGroups.push({ displayName: "", buckets: summaryPayload.buckets });
+  }
 
   for (const g of rawGroups) {
     const gName = String(g.displayName || g.display_name || "").toLowerCase();
-    const isGemini = gName.includes("gemini");
-    const isClaude = gName.includes("claude");
-    if (!isGemini && !isClaude) continue;
-
+    const gDesc = String(g.description || "").toLowerCase();
     const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+
     for (const b of buckets) {
-      const win = String(b.window || "").toLowerCase();
-      const bName = String(b.displayName || b.display_name || b.bucketId || b.bucket_id || "").toLowerCase();
+      const bId = String(b.bucketId || b.bucket_id || "").toLowerCase();
+      const bName = String(b.displayName || b.display_name || "").toLowerCase();
+      const primaryText = `${bId} ${bName} ${gName}`;
+
+      const isClaude =
+        /claude|gpt|anthropic|openai|^3p[-_]/i.test(primaryText) ||
+        (!/gemini/i.test(primaryText) && /claude|gpt/i.test(gDesc));
+      const isGemini = !isClaude && /gemini|carbon|argon|neon|hydrogen/i.test(`${primaryText} ${gDesc}`);
+      if (!isGemini && !isClaude) continue;
+
       const resetRaw = b.resetTime || b.reset_time;
-      const frac = resolveRemainingFraction(b, resetRaw);
+      const frac = resolveRemainingFraction(b, resetRaw, nowMs);
       if (frac === undefined) continue;
       const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
-
-      const isWeekly = win.includes("week") || win.includes("7d") || bName.includes("week");
-      const is5h = win.includes("5h") || win.includes("5_hour") || win.includes("hour") || bName.includes("5h") || bName.includes("5 hour");
+      const winType = classifyBucketWindow(b, nowMs);
 
       if (isGemini) {
-        if (isWeekly) result.geminiWeekly = pct;
-        else if (is5h) result.gemini5h = pct;
+        if (winType === "weekly") result.geminiWeekly = minPct(result.geminiWeekly, pct);
+        else if (winType === "5h") result.gemini5h = minPct(result.gemini5h, pct);
       } else if (isClaude) {
-        if (isWeekly) result.claudeWeekly = pct;
-        else if (is5h) result.claude5h = pct;
+        if (winType === "weekly") result.claudeWeekly = minPct(result.claudeWeekly, pct);
+        else if (winType === "5h") result.claude5h = minPct(result.claude5h, pct);
       }
     }
   }
 
   // Fallback to GetUserStatus model configs if quotaSummary had no group data
+  const statusPayload =
+    userStatus && typeof userStatus.response === "object" && userStatus.response !== null
+      ? userStatus.response
+      : userStatus;
   if (
     result.geminiWeekly === null &&
     result.gemini5h === null &&
     result.claudeWeekly === null &&
     result.claude5h === null &&
-    userStatus &&
-    userStatus.userStatus &&
-    userStatus.userStatus.cascadeModelConfigData &&
-    Array.isArray(userStatus.userStatus.cascadeModelConfigData.clientModelConfigs)
+    statusPayload &&
+    statusPayload.userStatus &&
+    statusPayload.userStatus.cascadeModelConfigData &&
+    Array.isArray(statusPayload.userStatus.cascadeModelConfigData.clientModelConfigs)
   ) {
-    const configs = userStatus.userStatus.cascadeModelConfigData.clientModelConfigs;
+    const configs = statusPayload.userStatus.cascadeModelConfigData.clientModelConfigs;
     let minGemini = null;
     let minClaude = null;
     for (const m of configs) {
       const label = String(m.label || "").toLowerCase();
       const qi = m.quotaInfo || m.quota_info;
       if (!qi) continue;
-      const frac = resolveRemainingFraction(qi, qi.resetTime || qi.reset_time);
+      const frac = resolveRemainingFraction(qi, qi.resetTime || qi.reset_time, nowMs);
       if (frac === undefined) continue;
       const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
-      if (label.includes("gemini")) {
-        minGemini = minGemini === null ? pct : Math.min(minGemini, pct);
-      } else if (label.includes("claude")) {
-        minClaude = minClaude === null ? pct : Math.min(minClaude, pct);
+      if (label.includes("gemini") || label.includes("carbon") || label.includes("argon")) {
+        minGemini = minPct(minGemini, pct);
+      } else if (label.includes("claude") || label.includes("gpt")) {
+        minClaude = minPct(minClaude, pct);
       }
     }
     if (minGemini !== null) result.gemini5h = minGemini;
@@ -360,15 +435,19 @@ function extractUsageFromResponses(quotaSummary, userStatus) {
 }
 
 class QuotaClient {
-  constructor(onUpdate) {
+  constructor(onUpdate, getWorkspaceRootFn = null) {
     this.onUpdate = onUpdate;
+    this.getWorkspaceRootFn = getWorkspaceRootFn;
     this.conn = null;
+    this.connWorkspace = null;
     this.timer = null;
+    this.quickTimer = null;
     this.fetching = false;
+    this.lastFetchAt = 0;
     this.consecutiveErrors = 0;
   }
 
-  start(intervalMs = 60000) {
+  start(intervalMs = 30000) {
     this.stop();
     this.poll();
     this.timer = setInterval(() => { this.poll(); }, intervalMs);
@@ -379,24 +458,66 @@ class QuotaClient {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.quickTimer) {
+      clearTimeout(this.quickTimer);
+      this.quickTimer = null;
+    }
+  }
+
+  triggerRefresh(delayMs = 2000, minCooldownMs = 8000) {
+    if (this.quickTimer) return;
+    const elapsed = Date.now() - this.lastFetchAt;
+    const wait = Math.max(delayMs, elapsed < minCooldownMs ? minCooldownMs - elapsed : 0);
+    this.quickTimer = setTimeout(() => {
+      this.quickTimer = null;
+      this.poll();
+    }, wait);
   }
 
   async fetchOnce() {
+    const wsRoot = typeof this.getWorkspaceRootFn === "function" ? this.getWorkspaceRootFn() : null;
+    if (this.conn && wsRoot && this.connWorkspace !== wsRoot) {
+      this.conn = null;
+    }
     if (!this.conn) {
-      this.conn = await detectConnection();
+      this.conn = await detectConnection(wsRoot);
+      this.connWorkspace = wsRoot;
       if (!this.conn) return null;
     }
 
     const { port, csrfToken, useTls } = this.conn;
+    const fetchSummary = () =>
+      postJson(
+        port,
+        csrfToken,
+        useTls,
+        "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary",
+        { metadata: METADATA, forceRefresh: true },
+        6000
+      ).catch((err) => {
+        if (err && err.statusCode === 400) {
+          return postJson(
+            port,
+            csrfToken,
+            useTls,
+            "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary",
+            { metadata: METADATA },
+            6000
+          );
+        }
+        throw err;
+      });
+
     const [summaryRes, statusRes] = await Promise.allSettled([
-      postJson(port, csrfToken, useTls, "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", { metadata: METADATA }),
-      postJson(port, csrfToken, useTls, "/exa.language_server_pb.LanguageServerService/GetUserStatus", { metadata: METADATA }),
+      fetchSummary(),
+      postJson(port, csrfToken, useTls, "/exa.language_server_pb.LanguageServerService/GetUserStatus", { metadata: METADATA }, 4000),
     ]);
 
     if (summaryRes.status === "rejected" && statusRes.status === "rejected") {
       throw summaryRes.reason || statusRes.reason;
     }
 
+    this.lastFetchAt = Date.now();
     const summaryData = summaryRes.status === "fulfilled" ? summaryRes.value : null;
     const statusData = statusRes.status === "fulfilled" ? statusRes.value : null;
     return extractUsageFromResponses(summaryData, statusData);
