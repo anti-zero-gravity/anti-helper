@@ -109,6 +109,52 @@ function extractUploadedImages(content) {
   return imgs;
 }
 
+function unquoteArg(val) {
+  if (typeof val !== "string") return "";
+  let s = val.trim();
+  if (!s) return "";
+  if (s.startsWith('"') && s.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(s);
+      if (typeof parsed === "string") s = parsed;
+    } catch {
+      s = s.slice(1, -1);
+    }
+  }
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function clipText(s, maxLen) {
+  if (!s) return "";
+  return s.length > maxLen ? s.slice(0, maxLen - 1) + "…" : s;
+}
+
+const FILE_TOOL_PREFIX = {
+  read_file: "read_",
+  edit_file: "edit_",
+  write_file: "write_",
+};
+
+function formatToolCallItem(nm, args) {
+  if (!args || typeof args !== "object") return { p: nm, t: "" };
+  const filePrefix = FILE_TOOL_PREFIX[nm];
+  if (filePrefix) {
+    const rawPath = unquoteArg(args.Path ?? args.path ?? args.TargetFile ?? args.AbsolutePath ?? "");
+    const parts = rawPath.split(/[\\/]/).filter(Boolean);
+    const base = parts.length > 0 ? parts[parts.length - 1] : "";
+    return base ? { p: filePrefix, t: base } : { p: nm, t: "" };
+  }
+  if (nm === "run_command") {
+    const summary = clipText(unquoteArg(args.toolSummary ?? args.CommandLine ?? ""), 40);
+    return summary ? { p: "run_", t: summary } : { p: nm, t: "" };
+  }
+  if (nm === "search_web") {
+    const q = clipText(unquoteArg(args.query ?? args.Query ?? ""), 40);
+    return q ? { p: "search_", t: q } : { p: nm, t: "" };
+  }
+  return { p: nm, t: "" };
+}
+
 class TranscriptWatcher {
   constructor() {
     this.lastPath = null;
@@ -281,9 +327,18 @@ class TranscriptWatcher {
               ? obj.model.trim()
               : (curTurn.model || "");
           curTurn.callCount += 1;
+          const prevToolItems =
+            curTurn.callCount > 1 && Array.isArray(curTurn.prevToolItems) && curTurn.prevToolItems.length > 0
+              ? curTurn.prevToolItems
+              : [];
           const prevToolsStr =
-            curTurn.callCount > 1 && Array.isArray(curTurn.prevToolNames) && curTurn.prevToolNames.length > 0
-              ? "← " + curTurn.prevToolNames.join(", ")
+            prevToolItems.length > 0
+              ? "← " + prevToolItems.map(it => {
+                  if (Array.isArray(it.ts) && it.ts.length > 0) {
+                    return it.p + it.ts.map(x => x.t + (x.c > 1 ? `×${x.c}` : "")).join(", ");
+                  }
+                  return it.p + (it.c > 1 ? `×${it.c}` : "");
+                }).join(", ")
               : "";
           calls.push({
             n: curTurn.n,
@@ -297,20 +352,39 @@ class TranscriptWatcher {
             model: callModel,
             prompt: curTurn.promptDecoded || "",
             tools: prevToolsStr,
+            toolItems: prevToolItems,
             images: curTurn.images || [],
           });
           if (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0) {
-            const counts = new Map();
+            const groups = new Map();
             for (const tc of obj.tool_calls) {
               const nm = tc && typeof tc.name === "string" ? tc.name.trim() : "";
               if (!nm) continue;
-              counts.set(nm, (counts.get(nm) || 0) + 1);
+              const { p, t } = formatToolCallItem(nm, tc.args);
+              let grp = groups.get(p);
+              if (!grp) {
+                grp = t ? { p, ts: [], _map: new Map() } : { p, c: 0 };
+                groups.set(p, grp);
+              }
+              if (t) {
+                if (!grp.ts) { grp.ts = []; grp._map = new Map(); }
+                let ex = grp._map.get(t);
+                if (ex) {
+                  ex.c += 1;
+                } else {
+                  ex = { t, c: 1 };
+                  grp._map.set(t, ex);
+                  grp.ts.push(ex);
+                }
+              } else {
+                grp.c = (grp.c || 0) + 1;
+              }
             }
-            curTurn.prevToolNames = Array.from(counts.entries()).map(([nm, cnt]) =>
-              cnt > 1 ? `${nm}×${cnt}` : nm
+            curTurn.prevToolItems = Array.from(groups.values()).map(g =>
+              g.ts && g.ts.length > 0 ? { p: g.p, ts: g.ts } : { p: g.p, c: g.c || 1 }
             );
           } else {
-            curTurn.prevToolNames = [];
+            curTurn.prevToolItems = [];
           }
           if (effCallEp !== null) prevCallEpochSec = effCallEp;
           curTurn.cacheRaw += cTok;

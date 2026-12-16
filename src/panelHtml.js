@@ -163,9 +163,10 @@ function buildPanelHtml(nonce, cspSource) {
       font-family: var(--vscode-editor-font-family, Consolas, monospace);
       font-size: 11px; line-height: 1.35; color: rgb(60, 160, 60);
       white-space: normal; word-break: break-word;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
       overflow: hidden;
     }
+    .tip-tool-target { color: rgb(0, 0, 0); }
     .prompt-viewer {
       display: none;
       border-top: 1px solid var(--border);
@@ -441,13 +442,34 @@ function buildPanelHtml(nonce, cspSource) {
     }
 
     const floatTip = document.getElementById("floatTip");
-    function showTip(text, e, promptText, toolsText) {
+    function showTip(text, e, promptText, toolItems, toolsText) {
       floatTip.innerHTML = "";
       const head = document.createElement("div");
       head.className = "tip-head";
       head.textContent = text;
       floatTip.appendChild(head);
-      if (toolsText) {
+      if (Array.isArray(toolItems) && toolItems.length > 0) {
+        const tl = document.createElement("div");
+        tl.className = "tip-tools";
+        tl.appendChild(document.createTextNode("← "));
+        toolItems.forEach((it, idx) => {
+          if (idx > 0) tl.appendChild(document.createTextNode(", "));
+          tl.appendChild(document.createTextNode(it.p || ""));
+          if (Array.isArray(it.ts) && it.ts.length > 0) {
+            it.ts.forEach((x, j) => {
+              if (j > 0) tl.appendChild(document.createTextNode(", "));
+              const sp = document.createElement("span");
+              sp.className = "tip-tool-target";
+              sp.textContent = x.t;
+              tl.appendChild(sp);
+              if (x.c > 1) tl.appendChild(document.createTextNode("×" + x.c));
+            });
+          } else if (it.c > 1) {
+            tl.appendChild(document.createTextNode("×" + it.c));
+          }
+        });
+        floatTip.appendChild(tl);
+      } else if (toolsText) {
         const tl = document.createElement("div");
         tl.className = "tip-tools";
         tl.textContent = toolsText;
@@ -712,9 +734,10 @@ function buildPanelHtml(nonce, cspSource) {
           const idLbl = (useCalls && item.sub) ? ("#" + item.n + "-" + item.sub) : ("#" + item.n);
           const bTxt = tPre + idLbl + " C:" + item.cache + "k / In:" + item.input + "k / Out:" + item.output + "k" + gSuf + mSuf;
           const promptFlat = item.prompt ? item.prompt.replace(/\s+/g, " ").trim() : "";
+          const toolItems = (useCalls && item.sub > 1 && Array.isArray(item.toolItems)) ? item.toolItems : null;
           const toolsFlat = (useCalls && item.sub > 1 && item.tools) ? item.tools : "";
-          col.addEventListener("mouseenter", e => showTip(bTxt, e, promptFlat, toolsFlat));
-          col.addEventListener("mousemove", e => showTip(bTxt, e, promptFlat, toolsFlat));
+          col.addEventListener("mouseenter", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
+          col.addEventListener("mousemove", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
           col.addEventListener("mouseleave", hideTip);
           col.addEventListener("click", e => {
             if (dragged) { dragged = false; return; }

@@ -109,11 +109,30 @@ function buildFloatingHostJs() {
   const ui = {};
   let dragging = false, dragged = false, startX = 0, startLeft = 0;
 
-  function showTip(text, e, promptText, toolsText) {
+  function showTip(text, e, promptText, toolItems, toolsText) {
     const tip = ui.floatTip;
     while (tip.firstChild) tip.removeChild(tip.firstChild);
     tip.appendChild(el("div", "tip-head", text));
-    if (toolsText) tip.appendChild(el("div", "tip-tools", toolsText));
+    if (Array.isArray(toolItems) && toolItems.length > 0) {
+      const tl = el("div", "tip-tools");
+      tl.appendChild(document.createTextNode("← "));
+      toolItems.forEach((it, idx) => {
+        if (idx > 0) tl.appendChild(document.createTextNode(", "));
+        tl.appendChild(document.createTextNode(it.p || ""));
+        if (Array.isArray(it.ts) && it.ts.length > 0) {
+          it.ts.forEach((x, j) => {
+            if (j > 0) tl.appendChild(document.createTextNode(", "));
+            tl.appendChild(el("span", "tip-tool-target", x.t));
+            if (x.c > 1) tl.appendChild(document.createTextNode("×" + x.c));
+          });
+        } else if (it.c > 1) {
+          tl.appendChild(document.createTextNode("×" + it.c));
+        }
+      });
+      tip.appendChild(tl);
+    } else if (toolsText) {
+      tip.appendChild(el("div", "tip-tools", toolsText));
+    }
     if (promptText) tip.appendChild(el("div", "tip-prompt", promptText));
     tip.style.display = "block";
     const w = tip.offsetWidth || 0;
@@ -239,7 +258,8 @@ function buildFloatingHostJs() {
       .float-tip { display: none; position: fixed; z-index: 100000; pointer-events: none; padding: 5px 8px; border-radius: 6px; background: var(--card); border: 1px solid var(--border); color: var(--fg); box-shadow: 0 4px 12px rgba(0,0,0,0.18); transform: translate(-50%, -100%); max-width: min(640px, calc(100vw - 24px)); }
       .tip-head { white-space: nowrap; }
       .tip-prompt { margin-top: 3px; font-size: 11px; line-height: 1.35; color: rgb(0, 0, 0); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .tip-tools { margin-top: 3px; font-family: Consolas, monospace; font-size: 11px; line-height: 1.35; color: rgb(60, 160, 60); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .tip-tools { margin-top: 3px; font-family: Consolas, monospace; font-size: 11px; line-height: 1.35; color: rgb(60, 160, 60); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      .tip-tool-target { color: rgb(0, 0, 0); }
     \`;
     root.appendChild(style);
 
@@ -760,9 +780,10 @@ function buildFloatingHostJs() {
         const idLbl = (useCalls && item.sub) ? ("#" + item.n + "-" + item.sub) : ("#" + item.n);
         const bTxt = tPre + idLbl + " C:" + item.cache + "k / In:" + item.input + "k / Out:" + item.output + "k" + gSuf + mSuf;
         const promptFlat = item.prompt ? item.prompt.replace(/\\s+/g, " ").trim() : "";
+        const toolItems = (useCalls && item.sub > 1 && Array.isArray(item.toolItems)) ? item.toolItems : null;
         const toolsFlat = (useCalls && item.sub > 1 && item.tools) ? item.tools : "";
-        col.addEventListener("mouseenter", e => showTip(bTxt, e, promptFlat, toolsFlat));
-        col.addEventListener("mousemove", e => showTip(bTxt, e, promptFlat, toolsFlat));
+        col.addEventListener("mouseenter", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
+        col.addEventListener("mousemove", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
         col.addEventListener("mouseleave", hideTip);
         col.addEventListener("click", e => {
           if (dragged) { dragged = false; return; }
