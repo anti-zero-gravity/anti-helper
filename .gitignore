@@ -4,3 +4,4 @@ node_modules/
 Thumbs.db
 *.log
 GITHUB_UPLOAD_MEMO.md
+.agents/

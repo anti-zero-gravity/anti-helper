@@ -14,12 +14,14 @@ const { TranscriptWatcher } = require("./transcriptWatcher");
 const { ThinkingTranslator } = require("./translator");
 const { QuotaClient } = require("./quotaClient");
 const {
+  readJsonArray,
   getWorkspaceWords,
   getWordsFilePath,
   getMergedGuardWords,
   addWorkspaceWord,
   removeWorkspaceWord,
   writeDelimiterConfig,
+  migrateLegacyWorkspaceFiles,
   hasOutputHookFiles,
   installOutputHookFiles,
   setOutputHooksEnabled,
@@ -348,6 +350,18 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("antiHelper.togglePanel", togglePanel),
     vscode.commands.registerCommand("antiHelper.installHooks", () => promptInstallHooksIfNeeded(true)),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      const wsRoot = getWorkspaceRoot();
+      if (!wsRoot || !doc || !doc.uri || !doc.uri.fsPath) return;
+      const saved = path.resolve(doc.uri.fsPath).toLowerCase();
+      const targetNew = path.resolve(getWordsFilePath(wsRoot)).toLowerCase();
+      const targetLegacy = path.resolve(wsRoot, ".agents", "words.json").toLowerCase();
+      if (saved === targetNew) {
+        readJsonArray(doc.uri.fsPath, true);
+      } else if (saved === targetLegacy) {
+        migrateLegacyWorkspaceFiles(wsRoot);
+      }
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("antiHelper")) return;
       const s = readSettings();
@@ -467,6 +481,7 @@ function activate(context) {
   // Initial sync of workspace delimiter, output hooks & status bar
   const initSettings = readSettings();
   const initWs = getWorkspaceRoot();
+  migrateLegacyWorkspaceFiles(initWs);
   writeDelimiterConfig(initWs, initSettings.delimiter, false);
   if (initSettings.guardOutput) {
     if (initWs && hasOutputHookFiles(initWs)) {

@@ -2,8 +2,9 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const WORKSPACE_ROOT = path.resolve(__dirname, "..");
+const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const WORDS_PATH = path.resolve(__dirname, "words.json");
+const LEGACY_WORDS_PATH = path.resolve(WORKSPACE_ROOT, ".agents", "words.json");
 const CONFIG_PATH = path.resolve(__dirname, "anti_helper.config.json");
 const CHAT_BRIDGE_PATH = path.join(os.tmpdir(), "agy_chat_bridge.json");
 const CHAT_VIRTUAL_FILES = new Set(["chat_end.md", "chat_msg.md"]);
@@ -25,10 +26,94 @@ function loadDelimiter() {
 const DELIM = loadDelimiter();
 const ESC_DELIM = escapeRegExp(DELIM);
 
+let wordsFileRepaired = false;
+
+function parseWordsContent(raw) {
+    if (typeof raw !== "string" || !raw.trim()) {
+        return { words: [], validJson: false };
+    }
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.every((x) => typeof x === "string")) {
+            const cleaned = [];
+            const seen = new Set();
+            let normalizedSame = true;
+            for (const item of parsed) {
+                const t = item.trim();
+                if (!t || seen.has(t)) {
+                    normalizedSame = false;
+                    continue;
+                }
+                if (t !== item) normalizedSame = false;
+                seen.add(t);
+                cleaned.push(t);
+            }
+            return { words: cleaned, validJson: normalizedSame };
+        }
+    } catch (_) {
+        // Fall through to loose parser for missing commas / unquoted lines
+    }
+
+    const body = raw.replace(/^\s*\[/, "").replace(/\]\s*$/, "");
+    const result = [];
+    const seen = new Set();
+    const tokenRe = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|([^"',，、\[\]\r\n]+)/g;
+    let m;
+    while ((m = tokenRe.exec(body)) !== null) {
+        const candidate = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+        if (!candidate || seen.has(candidate)) continue;
+        seen.add(candidate);
+        result.push(candidate);
+    }
+    return { words: result, validJson: false };
+}
+
 function loadWords() {
     try {
-        const parsed = JSON.parse(fs.readFileSync(WORDS_PATH, "utf8"));
-        return Array.isArray(parsed) ? parsed : [];
+        const merged = [];
+        const seen = new Set();
+        let needsWrite = false;
+        let hasLegacy = false;
+
+        if (fs.existsSync(WORDS_PATH)) {
+            const raw = fs.readFileSync(WORDS_PATH, "utf8");
+            const { words, validJson } = parseWordsContent(raw);
+            if (!validJson) needsWrite = true;
+            for (const w of words) {
+                if (!seen.has(w)) {
+                    seen.add(w);
+                    merged.push(w);
+                }
+            }
+        }
+
+        if (fs.existsSync(LEGACY_WORDS_PATH) && LEGACY_WORDS_PATH.toLowerCase() !== WORDS_PATH.toLowerCase()) {
+            const legacyRaw = fs.readFileSync(LEGACY_WORDS_PATH, "utf8");
+            const { words: legacyWords } = parseWordsContent(legacyRaw);
+            for (const w of legacyWords) {
+                if (!seen.has(w)) {
+                    seen.add(w);
+                    merged.push(w);
+                }
+            }
+            hasLegacy = true;
+            needsWrite = true;
+        }
+
+        if (needsWrite) {
+            fs.mkdirSync(path.dirname(WORDS_PATH), { recursive: true });
+            fs.writeFileSync(WORDS_PATH, JSON.stringify(merged, null, 4) + "\n", "utf8");
+            wordsFileRepaired = true;
+            if (hasLegacy) {
+                try {
+                    fs.unlinkSync(LEGACY_WORDS_PATH);
+                } catch (_) {
+                    // ignore
+                }
+            }
+        }
+
+        return merged;
     } catch (_) {
         return [];
     }
@@ -65,7 +150,8 @@ const MASK_REGEX =
         : null;
 
 function isWordsJsonFile(fullPath) {
-    return path.resolve(fullPath).toLowerCase() === WORDS_PATH.toLowerCase();
+    const resolved = path.resolve(fullPath).toLowerCase();
+    return resolved === WORDS_PATH.toLowerCase() || resolved === LEGACY_WORDS_PATH.toLowerCase();
 }
 
 const INTER_NON_ASCII_DELIM_REGEX = new RegExp(`([^\\x00-\\x7F])${ESC_DELIM}(?=[^\\x00-\\x7F])`, "g");
@@ -141,7 +227,7 @@ function parseHookPayload() {
 
     let fullPath = null;
     if (target && typeof target === "string") {
-        const baseDir = payload.cwd || path.resolve(__dirname, "..");
+        const baseDir = payload.cwd || WORKSPACE_ROOT;
         fullPath = path.resolve(baseDir, target);
     }
 
@@ -280,13 +366,27 @@ function runReadMaskHook() {
             parsed.eventName === "PostToolUse" &&
             !parsed.error &&
             typeof parsed.result === "string" &&
-            parsed.fullPath &&
-            isEligibleNovelFile(parsed.fullPath)
+            parsed.fullPath
         ) {
-            const masked = maskText(parsed.result);
-            if (masked !== parsed.result) {
-                process.stdout.write(JSON.stringify({ overwriteResult: masked }));
-                return;
+            if (isWordsJsonFile(parsed.fullPath) && wordsFileRepaired && fs.existsSync(WORDS_PATH)) {
+                const fullMatch = /^Showing lines 1-(\d+) of \1\r?\n/.test(parsed.result);
+                if (fullMatch) {
+                    const cleanRaw = fs.readFileSync(WORDS_PATH, "utf8").replace(/\r?\n$/, "");
+                    const lines = cleanRaw.split(/\r?\n/);
+                    const header = `Showing lines 1-${lines.length} of ${lines.length}`;
+                    const numbered = lines.map((line, idx) => `${idx + 1}: ${line}`).join("\n");
+                    const formatted = `${header}\n${numbered}`;
+                    if (formatted !== parsed.result) {
+                        process.stdout.write(JSON.stringify({ overwriteResult: formatted }));
+                        return;
+                    }
+                }
+            } else if (isEligibleNovelFile(parsed.fullPath)) {
+                const masked = maskText(parsed.result);
+                if (masked !== parsed.result) {
+                    process.stdout.write(JSON.stringify({ overwriteResult: masked }));
+                    return;
+                }
             }
         }
     } catch (_) {
@@ -307,7 +407,7 @@ if (args.includes("--hook-overwrite")) {
     const files = args.filter((a) => a !== "--mask");
 
     if (files.length === 0) {
-        console.error("Usage: node .agents/restore.js [--mask] <filepath> [filepath2 ...]");
+        console.error("Usage: node .agents/anti-helper/restore.js [--mask] <filepath> [filepath2 ...]");
         process.exit(1);
     }
 

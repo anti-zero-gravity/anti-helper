@@ -18,31 +18,56 @@ function getBuiltinWords() {
   return MASKED_BUILTIN_WORDS.map((w) => w.replace(/_/g, "").trim()).filter(Boolean);
 }
 
-function readJsonArray(filePath) {
+function parseWordsContent(raw) {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { words: [], validJson: false };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.every((x) => typeof x === "string")) {
+      const cleaned = [];
+      const seen = new Set();
+      let normalizedSame = true;
+      for (const item of parsed) {
+        const t = item.trim();
+        if (!t || seen.has(t)) {
+          normalizedSame = false;
+          continue;
+        }
+        if (t !== item) normalizedSame = false;
+        seen.add(t);
+        cleaned.push(t);
+      }
+      return { words: cleaned, validJson: normalizedSame };
+    }
+  } catch (_) {
+    // Fall through to loose parser for missing commas / unquoted lines
+  }
+
+  const body = raw.replace(/^\s*\[/, "").replace(/\]\s*$/, "");
+  const result = [];
+  const seen = new Set();
+  const tokenRe = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|([^"',，、\[\]\r\n]+)/g;
+  let m;
+  while ((m = tokenRe.exec(body)) !== null) {
+    const candidate = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    result.push(candidate);
+  }
+  return { words: result, validJson: false };
+}
+
+function readJsonArray(filePath, autoRepair = false) {
   try {
     if (!filePath || !fs.existsSync(filePath)) return [];
     const raw = fs.readFileSync(filePath, "utf8");
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed)
-        ? parsed.filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim())
-        : [];
-    } catch (_) {
-      // Fallback for malformed JSON (e.g. missing comma, trailing comma)
-      const quoted = [];
-      const re = /"([^"\\]*(?:\\.[^"\\]*)*)"/g;
-      let m;
-      while ((m = re.exec(raw)) !== null) {
-        const val = m[1].trim();
-        if (val) quoted.push(val);
-      }
-      if (quoted.length > 0) return Array.from(new Set(quoted));
-      return raw
-        .replace(/[\[\]]/g, "")
-        .split(/[\r\n,]+/)
-        .map((s) => s.replace(/^["'\s]+|["'\s]+$/g, "").trim())
-        .filter(Boolean);
+    const { words, validJson } = parseWordsContent(raw);
+    if (autoRepair && !validJson) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, JSON.stringify(words, null, 4) + "\n", "utf8");
     }
+    return words;
   } catch (_) {
     return [];
   }
@@ -59,7 +84,12 @@ function getWordsFilePath(workspaceRoot) {
 function getWorkspaceWords(workspaceRoot) {
   if (!workspaceRoot) return [];
   const wordsPath = getWordsFilePath(workspaceRoot);
-  return readJsonArray(wordsPath);
+  const legacyPath = path.join(workspaceRoot, ".agents", "words.json");
+  const set = new Set(readJsonArray(wordsPath));
+  if (fs.existsSync(legacyPath)) {
+    for (const w of readJsonArray(legacyPath)) set.add(w);
+  }
+  return Array.from(set);
 }
 
 function getMergedGuardWords(workspaceRoot, useBuiltin) {
@@ -68,7 +98,7 @@ function getMergedGuardWords(workspaceRoot, useBuiltin) {
     for (const w of getBuiltinWords()) set.add(w);
   }
   if (workspaceRoot) {
-    for (const w of readJsonArray(getWordsFilePath(workspaceRoot))) set.add(w);
+    for (const w of getWorkspaceWords(workspaceRoot)) set.add(w);
     for (const w of readJsonArray(path.join(workspaceRoot, ".agents", "input_mask_words.json"))) set.add(w);
   }
   return Array.from(set).sort((a, b) => b.length - a.length || a.localeCompare(b));
@@ -118,6 +148,84 @@ function writeDelimiterConfig(workspaceRoot, delimiter, allowCreate = false) {
   fs.writeFileSync(cfgPath, JSON.stringify(data, null, 2) + "\n", "utf8");
 }
 
+function syncRestoreTemplate(workspaceRoot, forceCreate = false) {
+  if (!workspaceRoot) return false;
+  const agentsDir = path.join(workspaceRoot, ".agents");
+  const helperDir = getHelperDir(workspaceRoot);
+  const restorePath = path.join(helperDir, "restore.js");
+  const legacyRestorePath = path.join(agentsDir, "restore.js");
+  const tplRestorePath = path.resolve(__dirname, "..", "templates", "restore.js");
+  if (!fs.existsSync(tplRestorePath)) return false;
+
+  const shouldInstall = forceCreate || fs.existsSync(restorePath) || fs.existsSync(legacyRestorePath);
+  if (!shouldInstall) return false;
+
+  const tplContent = fs.readFileSync(tplRestorePath, "utf8");
+  const curContent = fs.existsSync(restorePath) ? fs.readFileSync(restorePath, "utf8") : null;
+  if (curContent !== tplContent) {
+    fs.mkdirSync(helperDir, { recursive: true });
+    fs.writeFileSync(restorePath, tplContent, "utf8");
+  }
+  if (fs.existsSync(legacyRestorePath)) {
+    try { fs.unlinkSync(legacyRestorePath); } catch (_) {}
+  }
+  return true;
+}
+
+function migrateLegacyWorkspaceFiles(workspaceRoot) {
+  if (!workspaceRoot) return;
+  const agentsDir = path.join(workspaceRoot, ".agents");
+  if (!fs.existsSync(agentsDir)) return;
+
+  const helperDir = getHelperDir(workspaceRoot);
+  const wordsPath = getWordsFilePath(workspaceRoot);
+  const legacyWordsPath = path.join(agentsDir, "words.json");
+  const legacyCfgPath = path.join(agentsDir, "anti_helper.config.json");
+  const newCfgPath = path.join(helperDir, "anti_helper.config.json");
+
+  try {
+    if (fs.existsSync(legacyWordsPath)) {
+      const merged = [];
+      const seen = new Set();
+      for (const w of readJsonArray(wordsPath)) {
+        if (!seen.has(w)) { seen.add(w); merged.push(w); }
+      }
+      for (const w of readJsonArray(legacyWordsPath)) {
+        if (!seen.has(w)) { seen.add(w); merged.push(w); }
+      }
+      fs.mkdirSync(helperDir, { recursive: true });
+      fs.writeFileSync(wordsPath, JSON.stringify(merged, null, 4) + "\n", "utf8");
+      try { fs.unlinkSync(legacyWordsPath); } catch (_) {}
+    } else if (fs.existsSync(wordsPath)) {
+      readJsonArray(wordsPath, true);
+    }
+
+    if (fs.existsSync(legacyCfgPath)) {
+      if (!fs.existsSync(newCfgPath)) {
+        fs.mkdirSync(helperDir, { recursive: true });
+        fs.copyFileSync(legacyCfgPath, newCfgPath);
+      }
+      if (fs.existsSync(path.join(helperDir, "restore.js"))) {
+        try { fs.unlinkSync(legacyCfgPath); } catch (_) {}
+      }
+    }
+
+    const agentsMdPath = path.join(agentsDir, "AGENTS.md");
+    if (fs.existsSync(agentsMdPath)) {
+      const mdOrig = fs.readFileSync(agentsMdPath, "utf8");
+      const mdUpdated = mdOrig
+        .replace(/\[words\.json\]\(\.\.\/words\.json\)/g, "[words.json](./anti-helper/words.json)")
+        .replace(/\.agents[\\/]words\.json/g, ".agents/anti-helper/words.json")
+        .replace(/\.agents[\\/]anti_helper\.config\.json/g, ".agents/anti-helper/anti_helper.config.json");
+      if (mdUpdated !== mdOrig) {
+        fs.writeFileSync(agentsMdPath, mdUpdated, "utf8");
+      }
+    }
+  } catch (_) {
+    // ignore migration errors
+  }
+}
+
 function hasOutputHookFiles(workspaceRoot) {
   if (!workspaceRoot) return false;
   const agentsDir = path.join(workspaceRoot, ".agents");
@@ -133,15 +241,13 @@ function installOutputHookFiles(workspaceRoot, delimiter) {
   const agentsDir = path.join(workspaceRoot, ".agents");
   const helperDir = getHelperDir(workspaceRoot);
   const hooksPath = path.join(agentsDir, "hooks.json");
-  const restorePath = path.join(helperDir, "restore.js");
   const tplDir = path.resolve(__dirname, "..", "templates");
   const tplHooksPath = path.join(tplDir, "hooks.json");
-  const tplRestorePath = path.join(tplDir, "restore.js");
 
   fs.mkdirSync(helperDir, { recursive: true });
-  if (!fs.existsSync(restorePath) && fs.existsSync(tplRestorePath)) {
-    fs.copyFileSync(tplRestorePath, restorePath);
-  }
+  syncRestoreTemplate(workspaceRoot, true);
+  migrateLegacyWorkspaceFiles(workspaceRoot);
+
   if (!fs.existsSync(hooksPath) && fs.existsSync(tplHooksPath)) {
     fs.copyFileSync(tplHooksPath, hooksPath);
   } else {
@@ -153,6 +259,9 @@ function installOutputHookFiles(workspaceRoot, delimiter) {
 
 function setOutputHooksEnabled(workspaceRoot, enabled) {
   if (!workspaceRoot) return;
+  syncRestoreTemplate(workspaceRoot, false);
+  migrateLegacyWorkspaceFiles(workspaceRoot);
+
   const hooksPath = path.join(workspaceRoot, ".agents", "hooks.json");
   if (!fs.existsSync(hooksPath)) return;
   const tplHooksPath = path.resolve(__dirname, "..", "templates", "hooks.json");
@@ -160,7 +269,7 @@ function setOutputHooksEnabled(workspaceRoot, enabled) {
     const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
     if (!parsed || typeof parsed !== "object") return;
     let tplHooks = null;
-    if (enabled && fs.existsSync(tplHooksPath)) {
+    if (fs.existsSync(tplHooksPath)) {
       try { tplHooks = JSON.parse(fs.readFileSync(tplHooksPath, "utf8")); } catch (_) {}
     }
     let changed = false;
@@ -169,6 +278,20 @@ function setOutputHooksEnabled(workspaceRoot, enabled) {
         if (parsed[key].enabled !== Boolean(enabled)) {
           parsed[key].enabled = Boolean(enabled);
           changed = true;
+        }
+        for (const phase of ["PreToolUse", "PostToolUse"]) {
+          if (Array.isArray(parsed[key][phase])) {
+            for (const rule of parsed[key][phase]) {
+              if (rule && Array.isArray(rule.hooks)) {
+                for (const h of rule.hooks) {
+                  if (h && typeof h.command === "string" && /^node\s+restore\.js\b/.test(h.command)) {
+                    h.command = h.command.replace(/^node\s+restore\.js\b/, "node anti-helper/restore.js");
+                    changed = true;
+                  }
+                }
+              }
+            }
+          }
         }
       } else if (enabled && tplHooks && tplHooks[key]) {
         parsed[key] = tplHooks[key];
@@ -203,12 +326,14 @@ function resolveIdeExePath(appRoot) {
 }
 
 module.exports = {
+  readJsonArray,
   getWorkspaceWords,
   getWordsFilePath,
   getMergedGuardWords,
   addWorkspaceWord,
   removeWorkspaceWord,
   writeDelimiterConfig,
+  migrateLegacyWorkspaceFiles,
   hasOutputHookFiles,
   installOutputHookFiles,
   setOutputHooksEnabled,

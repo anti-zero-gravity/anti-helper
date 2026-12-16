@@ -3,3 +3,4 @@
 *.vsix
 node_modules/**
 GITHUB_UPLOAD_MEMO.md
+.agents/**
