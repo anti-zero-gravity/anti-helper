@@ -1,0 +1,17 @@
+{
+  "ext.description": "Antigravity IDE 向けのトークン履歴グラフ、キャッシュ保持タイマー、送信時自動マスク、内部思考・辞書バーを統合した拡張機能。",
+  "cmd.togglePanel": "Anti Helper: パネルを表示 / 非表示",
+  "cfg.language": "UI 表示言語（auto は IDE 設定に追従）。",
+  "cfg.port": "CDP リモートデバッグポート番号。",
+  "cfg.timerSeconds": "キャッシュ保持タイマーの上限秒数。",
+  "cfg.showTimer": "チャット入力欄にタイマーと音ボタンを表示する。",
+  "cfg.soundEnabled": "残り 20 秒以下でステレオのチック・タック警告音を再生する。",
+  "cfg.volume": "警告音の音量（%）。",
+  "cfg.sendKey": "入力保護フックが監視する送信キー。",
+  "cfg.delimiter": "マスク時に文字間へ挟む 1 文字の区切り文字。",
+  "cfg.guardInput": "チャット送信直前に対象語を自動マスクする。",
+  "cfg.guardOutput": ".agents/hooks.json の出力・読込フック有効状態と連動する。",
+  "cfg.useBuiltinWords": "入力保護に内蔵の基本語彙リストを含める。",
+  "cfg.keepAliveMessage": "自動送信する定型メッセージ。",
+  "cfg.maxAutoSend": "連続自動送信の上限回数。"
+}

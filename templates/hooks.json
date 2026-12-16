@@ -1,0 +1,32 @@
+{
+    "overwrite-unmask": {
+        "enabled": true,
+        "PreToolUse": [
+            {
+                "matcher": "write_file|edit_file",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node anti-helper/restore.js --hook-overwrite",
+                        "timeout": 5
+                    }
+                ]
+            }
+        ]
+    },
+    "file-mask-restore": {
+        "enabled": true,
+        "PostToolUse": [
+            {
+                "matcher": "read_file",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node anti-helper/restore.js --hook-read-mask",
+                        "timeout": 5
+                    }
+                ]
+            }
+        ]
+    }
+}

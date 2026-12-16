@@ -1,0 +1,17 @@
+{
+  "ext.description": "Token history viewer, cache keepalive timer, input guard, and thinking/dictionary bar for Antigravity IDE.",
+  "cmd.togglePanel": "Anti Helper: Toggle Panel",
+  "cfg.language": "UI display language (auto follows IDE language).",
+  "cfg.port": "Chrome DevTools Protocol (CDP) remote debugging port.",
+  "cfg.timerSeconds": "Idle seconds before auto keepalive trigger.",
+  "cfg.showTimer": "Show timer and sound buttons in the chat composer.",
+  "cfg.soundEnabled": "Play stereo tick-tock warning sound in the last 20 seconds.",
+  "cfg.volume": "Warning sound volume percentage.",
+  "cfg.sendKey": "Send shortcut key intercepted by Input Guard.",
+  "cfg.delimiter": "Single-character delimiter inserted between characters for masking.",
+  "cfg.guardInput": "Auto-mask target words right before sending from the chat composer.",
+  "cfg.guardOutput": "Sync .agents/hooks.json output/read mask hook state.",
+  "cfg.useBuiltinWords": "Include built-in core word list in Input Guard.",
+  "cfg.keepAliveMessage": "Message sent automatically to keep prompt cache warm.",
+  "cfg.maxAutoSend": "Maximum consecutive auto keepalive sends."
+}

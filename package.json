@@ -1,0 +1,107 @@
+{
+  "name": "anti-helper",
+  "displayName": "Anti Helper",
+  "description": "%ext.description%",
+  "version": "1.0.0",
+  "icon": "icon.png",
+  "publisher": "anti-helper-local",
+  "license": "MIT",
+  "repository": "https://github.com/anti-zero-gravity/anti-helper",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "antiHelper.togglePanel",
+        "title": "%cmd.togglePanel%"
+      },
+      {
+        "command": "antiHelper.installHooks",
+        "title": "Anti Helper: Install Output Hooks (.agents/)"
+      }
+    ],
+    "configuration": {
+      "title": "Anti Helper",
+      "properties": {
+        "antiHelper.language": {
+          "type": "string",
+          "enum": ["auto", "ja", "en"],
+          "default": "auto",
+          "description": "%cfg.language%"
+        },
+        "antiHelper.port": {
+          "type": "number",
+          "default": 9222,
+          "description": "%cfg.port%"
+        },
+        "antiHelper.timerSeconds": {
+          "type": "number",
+          "default": 280,
+          "minimum": 30,
+          "description": "%cfg.timerSeconds%"
+        },
+        "antiHelper.showTimer": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.showTimer%"
+        },
+        "antiHelper.soundEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.soundEnabled%"
+        },
+        "antiHelper.volume": {
+          "type": "number",
+          "enum": [100, 80, 60, 20],
+          "default": 100,
+          "description": "%cfg.volume%"
+        },
+        "antiHelper.sendKey": {
+          "type": "string",
+          "enum": ["Ctrl+Enter", "Enter"],
+          "default": "Ctrl+Enter",
+          "description": "%cfg.sendKey%"
+        },
+        "antiHelper.delimiter": {
+          "type": "string",
+          "enum": ["_", "|", "^", ";", "=", "+", "&", "%", "･"],
+          "default": "_",
+          "description": "%cfg.delimiter%"
+        },
+        "antiHelper.guardInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.guardInput%"
+        },
+        "antiHelper.guardOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.guardOutput%"
+        },
+        "antiHelper.useBuiltinWords": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.useBuiltinWords%"
+        },
+        "antiHelper.keepAliveMessage": {
+          "type": "string",
+          "default": "Reply OK",
+          "description": "%cfg.keepAliveMessage%"
+        },
+        "antiHelper.maxAutoSend": {
+          "type": "number",
+          "default": 100,
+          "description": "%cfg.maxAutoSend%"
+        }
+      }
+    }
+  }
+}

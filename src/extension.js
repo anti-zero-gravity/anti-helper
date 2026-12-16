@@ -1,0 +1,505 @@
+"use strict";
+
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const vscode = require("vscode");
+const { fetchTargets, evaluateOnTarget } = require("./cdpClient");
+const { buildComposerInjectedJs } = require("./injectedScript");
+const { buildFloatingHostJs } = require("./floatingHostScript");
+const { buildPanelHtml } = require("./panelHtml");
+const { SoundPlayer } = require("./soundPlayer");
+const { TranscriptWatcher } = require("./transcriptWatcher");
+const { ThinkingTranslator } = require("./translator");
+const { QuotaClient } = require("./quotaClient");
+const {
+  getWorkspaceWords,
+  getWordsFilePath,
+  getMergedGuardWords,
+  addWorkspaceWord,
+  removeWorkspaceWord,
+  writeDelimiterConfig,
+  hasOutputHookFiles,
+  installOutputHookFiles,
+  setOutputHooksEnabled,
+  resolveIdeExePath,
+} = require("./workspaceSync");
+
+function getWorkspaceRoot() {
+  const folders = vscode.workspace.workspaceFolders;
+  return folders && folders.length > 0 ? folders[0].uri.fsPath : null;
+}
+
+function selectOwnWindowTargets(targets, wsRoot) {
+  const all = Array.isArray(targets) ? targets : [];
+  const pages = all.filter((t) => t && t.type === "page");
+  if (pages.length <= 1) {
+    return { ownTargets: all, ownPages: pages };
+  }
+  const names = [];
+  if (wsRoot) names.push(path.basename(wsRoot).toLowerCase());
+  if (vscode.workspace.name) names.push(String(vscode.workspace.name).toLowerCase());
+  const uniqNames = Array.from(new Set(names.filter(Boolean)));
+
+  let ownPages = [];
+  if (uniqNames.length > 0) {
+    ownPages = pages.filter((p) => {
+      const title = String(p.title || "").toLowerCase();
+      return uniqNames.some((n) => title.startsWith(n + " - ") || title === n);
+    });
+    if (ownPages.length === 0) {
+      ownPages = pages.filter((p) => {
+        const title = String(p.title || "").toLowerCase();
+        return uniqNames.some((n) => title.includes(n));
+      });
+    }
+  }
+  if (ownPages.length === 0) {
+    return { ownTargets: all, ownPages: pages };
+  }
+
+  const byId = new Map();
+  for (const t of all) {
+    if (t && t.id) byId.set(t.id, t);
+  }
+  const ownPageIds = new Set(ownPages.map((p) => p.id).filter(Boolean));
+  const belongsToOwnPage = (tgt) => {
+    let cur = tgt;
+    for (let depth = 0; depth < 8 && cur; depth++) {
+      if (cur.id && ownPageIds.has(cur.id)) return true;
+      if (!cur.parentId) break;
+      cur = byId.get(cur.parentId);
+    }
+    return false;
+  };
+  return { ownTargets: all.filter(belongsToOwnPage), ownPages };
+}
+
+function extractActiveConvId(ownTargets) {
+  for (const t of ownTargets) {
+    const s = String((t && (t.url || t.title)) || "");
+    const m = s.match(/\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function readSettings() {
+  const c = vscode.workspace.getConfiguration("antiHelper");
+  const langPref = c.get("language", "auto");
+  const lang = langPref === "auto" ? (vscode.env.language.startsWith("ja") ? "ja" : "en") : langPref;
+  return {
+    lang,
+    port: Number(c.get("port", 9222)) || 9222,
+    timerSeconds: Math.max(30, Number(c.get("timerSeconds", 280)) || 280),
+    showTimer: Boolean(c.get("showTimer", false)),
+    soundEnabled: Boolean(c.get("soundEnabled", true)),
+    volume: Number(c.get("volume", 100)) || 100,
+    sendKey: String(c.get("sendKey", "Ctrl+Enter")),
+    delimiter: String(c.get("delimiter", "_")),
+    guardInput: Boolean(c.get("guardInput", true)),
+    guardOutput: Boolean(c.get("guardOutput", true)),
+    useBuiltinWords: Boolean(c.get("useBuiltinWords", true)),
+    keepAliveMessage: String(c.get("keepAliveMessage", "Reply OK")),
+    maxAutoSend: Number(c.get("maxAutoSend", 100)) || 100,
+  };
+}
+
+function activate(context) {
+  const watcher = new TranscriptWatcher();
+  const translator = new ThinkingTranslator();
+  const soundPlayer = new SoundPlayer();
+  const ideExePath = resolveIdeExePath(vscode.env.appRoot);
+  const injectedJs = buildComposerInjectedJs();
+  const floatingHostJs = buildFloatingHostJs();
+  const floatHtml = buildPanelHtml(crypto.randomBytes(16).toString("hex"), "data:");
+  const imgDataUriCache = new Map();
+
+  let panel = null;
+  let floatOpen = false;
+  let lastPageTargetUrls = [];
+  let cachedUsage = context.globalState.get("antiHelper.usage", null);
+  let cdpConnected = false;
+  let polling = false;
+  let pollTimer = null;
+
+  function fileToDataUri(filePath) {
+    if (!filePath) return "";
+    if (imgDataUriCache.has(filePath)) return imgDataUriCache.get(filePath);
+    try {
+      const st = fs.statSync(filePath);
+      if (st.size > 2 * 1024 * 1024) return "";
+      const ext = path.extname(filePath).toLowerCase();
+      const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg"
+        : ext === ".gif" ? "image/gif"
+        : ext === ".webp" ? "image/webp"
+        : "image/png";
+      const uri = `data:${mime};base64,${fs.readFileSync(filePath).toString("base64")}`;
+      if (imgDataUriCache.size > 60) {
+        const oldest = imgDataUriCache.keys().next().value;
+        if (oldest !== undefined) imgDataUriCache.delete(oldest);
+      }
+      imgDataUriCache.set(filePath, uri);
+      return uri;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function buildPanelPayload(forFloat) {
+    const s = readSettings();
+    const attachImageUris = (item) => {
+      if (!Array.isArray(item.images) || item.images.length === 0) return item;
+      return {
+        ...item,
+        imageItems: item.images.map((p) => ({
+          path: p,
+          uri: forFloat
+            ? fileToDataUri(p)
+            : (panel ? panel.webview.asWebviewUri(vscode.Uri.file(p)).toString() : ""),
+        })),
+      };
+    };
+    const turnsWithUris = watcher.turns.map(attachImageUris);
+    const callsWithUris = (watcher.calls || []).map(attachImageUris);
+    return {
+      lang: s.lang,
+      connected: cdpConnected,
+      ideExePath,
+      turns: turnsWithUris,
+      calls: callsWithUris,
+      usage: cachedUsage,
+      cfg: s,
+    };
+  }
+
+  async function handlePanelMessage(msg, fromFloat) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "ready") {
+      if (!fromFloat) pushPanelState();
+    } else if (msg.type === "closePanel") {
+      if (fromFloat) {
+        floatOpen = false;
+      } else if (panel) {
+        panel.dispose();
+        panel = null;
+      }
+    } else if (msg.type === "copyText" && typeof msg.text === "string") {
+      await vscode.env.clipboard.writeText(msg.text);
+    } else if (msg.type === "openExternalFile" && typeof msg.path === "string") {
+      await vscode.env.openExternal(vscode.Uri.file(msg.path));
+    } else if (msg.type === "openFileDir" && typeof msg.path === "string") {
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(msg.path));
+    } else if (msg.type === "updateConfig" && typeof msg.key === "string") {
+      const c = vscode.workspace.getConfiguration("antiHelper");
+      await c.update(msg.key, msg.value, vscode.ConfigurationTarget.Global);
+      const wsRoot = getWorkspaceRoot();
+      if (msg.key === "delimiter") writeDelimiterConfig(wsRoot, msg.value, false);
+      if (msg.key === "guardOutput") {
+        if (msg.value && wsRoot && !hasOutputHookFiles(wsRoot)) {
+          promptInstallHooksIfNeeded(true);
+        } else {
+          setOutputHooksEnabled(wsRoot, msg.value);
+        }
+      }
+      updateStatusBar();
+      pushPanelState();
+      if (floatOpen) await syncFloatingNow();
+    }
+  }
+
+  async function syncFloatingToTargets(pageUrls) {
+    const floatActions = [];
+    const payloadJson = JSON.stringify(buildPanelPayload(true));
+    const htmlJson = JSON.stringify(floatHtml);
+    for (const wsUrl of pageUrls) {
+      try {
+        await evaluateOnTarget(wsUrl, floatingHostJs, 1500);
+        const res = await evaluateOnTarget(
+          wsUrl,
+          `window.__antiHelperFloatSync ? window.__antiHelperFloatSync(${htmlJson}, ${floatOpen ? "true" : "false"}, ${payloadJson}) : null`,
+          2000
+        );
+        if (res && Array.isArray(res.actions)) {
+          floatActions.push(...res.actions);
+        }
+      } catch (_) {
+        // ignore
+      }
+    }
+    for (const act of floatActions) {
+      await handlePanelMessage(act, true);
+    }
+  }
+
+  async function syncFloatingNow() {
+    if (lastPageTargetUrls.length > 0) {
+      await syncFloatingToTargets(lastPageTargetUrls);
+      return;
+    }
+    try {
+      const s = readSettings();
+      const targets = await fetchTargets(s.port, 1200);
+      const { ownPages } = selectOwnWindowTargets(targets, getWorkspaceRoot());
+      const pageUrls = ownPages
+        .filter((t) => t && t.webSocketDebuggerUrl)
+        .map((t) => t.webSocketDebuggerUrl);
+      lastPageTargetUrls = pageUrls;
+      await syncFloatingToTargets(pageUrls);
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  // Status bar item: icon only (⭕ or ❓)
+  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBar.command = "antiHelper.togglePanel";
+  context.subscriptions.push(statusBar);
+
+  function updateStatusBar() {
+    const s = readSettings();
+    statusBar.text = cdpConnected ? "⭕" : "❓";
+    if (cdpConnected) {
+      statusBar.tooltip = undefined;
+    } else if (s.lang === "ja") {
+      statusBar.tooltip = `❓ 要デバッグモード (:${s.port})\nクリックで設定・トークン履歴を表示 / 非表示`;
+    } else {
+      statusBar.tooltip = `❓ Debug mode required (:${s.port})\nClick to toggle Settings & Token History`;
+    }
+    statusBar.show();
+  }
+
+  function pushPanelState() {
+    if (!panel) return;
+    panel.webview.postMessage({
+      type: "state",
+      payload: buildPanelPayload(false),
+    });
+  }
+
+  async function togglePanel() {
+    // When CDP is connected, toggle the floating panel above bottom-right status bar (no editor split)
+    if (cdpConnected || lastPageTargetUrls.length > 0) {
+      if (panel) {
+        panel.dispose();
+        panel = null;
+      }
+      floatOpen = !floatOpen;
+      await syncFloatingNow();
+      return;
+    }
+    // Fallback to standard Webview tab when CDP is not connected yet (for setup/copying shortcut)
+    if (panel) {
+      panel.dispose();
+      panel = null;
+      return;
+    }
+    const brainRoot = path.join(os.homedir(), ".gemini", "antigravity", "brain");
+    panel = vscode.window.createWebviewPanel(
+      "antiHelperPanel",
+      "Anti Helper",
+      vscode.ViewColumn.Beside,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.file(brainRoot)],
+      }
+    );
+    const nonce = crypto.randomBytes(16).toString("hex");
+    panel.webview.html = buildPanelHtml(nonce, panel.webview.cspSource);
+    panel.onDidDispose(() => { panel = null; });
+    panel.webview.onDidReceiveMessage(async (msg) => {
+      await handlePanelMessage(msg, false);
+    });
+  }
+
+  let hookPromptActive = false;
+  async function promptInstallHooksIfNeeded(forceAsk) {
+    if (hookPromptActive) return;
+    const wsRoot = getWorkspaceRoot();
+    if (!wsRoot || hasOutputHookFiles(wsRoot)) return;
+    if (!forceAsk && context.workspaceState.get("antiHelper.skipHookPrompt")) return;
+    hookPromptActive = true;
+    try {
+      const s = readSettings();
+      const isJa = s.lang === "ja";
+      const msg = isJa
+        ? "Anti Helper: このワークスペースに .agents/restore.js / hooks.json がありません。出力保護フックを配置しますか？"
+        : "Anti Helper: Output guard hook files (.agents/restore.js, hooks.json) are missing in this workspace. Install them?";
+      const btnInstall = isJa ? "配置する" : "Install";
+      const btnLater = isJa ? "今はしない" : "Not Now";
+      const btnNever = isJa ? "このWSでは聞かない" : "Don't Ask Again";
+      const choice = await vscode.window.showInformationMessage(msg, btnInstall, btnLater, btnNever);
+      if (choice === btnInstall) {
+        installOutputHookFiles(wsRoot, s.delimiter);
+        const doneMsg = isJa
+          ? "Anti Helper: .agents/ へ出力保護フックを配置しました（新しいチャットから有効になります）。"
+          : "Anti Helper: Installed output guard hooks to .agents/ (active in new chats).";
+        vscode.window.showInformationMessage(doneMsg);
+      } else if (choice === btnNever) {
+        await context.workspaceState.update("antiHelper.skipHookPrompt", true);
+      }
+    } finally {
+      hookPromptActive = false;
+    }
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("antiHelper.togglePanel", togglePanel),
+    vscode.commands.registerCommand("antiHelper.installHooks", () => promptInstallHooksIfNeeded(true)),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("antiHelper")) return;
+      const s = readSettings();
+      const wsRoot = getWorkspaceRoot();
+      writeDelimiterConfig(wsRoot, s.delimiter);
+      setOutputHooksEnabled(wsRoot, s.guardOutput);
+      updateStatusBar();
+      pushPanelState();
+    })
+  );
+
+  async function tick() {
+    if (polling) return;
+    polling = true;
+    try {
+      const s = readSettings();
+      const wsRoot = getWorkspaceRoot();
+      const wsWords = getWorkspaceWords(wsRoot);
+      const guardWords = getMergedGuardWords(wsRoot, s.useBuiltinWords);
+
+      let anyMounted = false;
+      let anyWarnSound = false;
+      const allActions = [];
+      let tr = { changed: false, path: null };
+
+      try {
+        const allTargets = await fetchTargets(s.port, 1200);
+        const { ownTargets, ownPages } = selectOwnWindowTargets(allTargets, wsRoot);
+        const activeConvId = extractActiveConvId(ownTargets);
+        tr = watcher.poll(guardWords, s.delimiter, activeConvId);
+        if (tr && tr.path) translator.setTranscriptPath(tr.path);
+        const enrichedThinking =
+          s.lang === "ja" ? translator.enrichAndEnqueue(watcher.thinking) : watcher.thinking;
+
+        const pageUrls = ownPages
+          .filter((t) => t && t.webSocketDebuggerUrl)
+          .map((t) => t.webSocketDebuggerUrl);
+        lastPageTargetUrls = pageUrls;
+        const syncPayload = JSON.stringify({
+          cfg: s,
+          guardWords,
+          workspaceWords: wsWords,
+          thinking: enrichedThinking,
+          trRev: translator.rev,
+        });
+        for (const tgt of ownTargets) {
+          if (!tgt || !tgt.webSocketDebuggerUrl) continue;
+          if (!["page", "iframe", "webview"].includes(tgt.type)) continue;
+          try {
+            const hasInp = await evaluateOnTarget(
+              tgt.webSocketDebuggerUrl,
+              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"]\'))',
+              1200
+            );
+            if (!hasInp) continue;
+            await evaluateOnTarget(tgt.webSocketDebuggerUrl, injectedJs, 1800);
+            const res = await evaluateOnTarget(
+              tgt.webSocketDebuggerUrl,
+              `window.__antiHelperSync ? window.__antiHelperSync(${syncPayload}) : null`,
+              1800
+            );
+            if (res && typeof res === "object") {
+              anyMounted = true;
+              if (res.shouldWarnSound) anyWarnSound = true;
+              if (Array.isArray(res.actions)) allActions.push(...res.actions);
+            }
+          } catch (_) {
+            // skip unreachable target
+          }
+        }
+        if (floatOpen && pageUrls.length > 0) {
+          await syncFloatingToTargets(pageUrls);
+        }
+      } catch (_) {
+        anyMounted = false;
+        tr = watcher.poll(guardWords, s.delimiter, null);
+        if (tr && tr.path) translator.setTranscriptPath(tr.path);
+      }
+
+      // Process actions coming back from composer DOM
+      for (const act of allActions) {
+        if (act.type === "addWord") addWorkspaceWord(wsRoot, act.word);
+        else if (act.type === "removeWord") removeWorkspaceWord(wsRoot, act.word);
+        else if (act.type === "openWordsFile" && wsRoot) {
+          const wp = getWordsFilePath(wsRoot);
+          if (!fs.existsSync(wp)) {
+            fs.mkdirSync(path.dirname(wp), { recursive: true });
+            fs.writeFileSync(wp, "[]\n", "utf8");
+          }
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(wp));
+          await vscode.window.showTextDocument(doc, { preview: false });
+        }
+        else if (act.type === "usageUpdate" && act.usage && typeof act.usage === "object") {
+          cachedUsage = Object.assign({}, cachedUsage || {}, act.usage);
+          await context.globalState.update("antiHelper.usage", cachedUsage);
+        } else if (act.type === "setSound") {
+          const c = vscode.workspace.getConfiguration("antiHelper");
+          await c.update("soundEnabled", Boolean(act.enabled), vscode.ConfigurationTarget.Global);
+        }
+      }
+
+      if (anyWarnSound && s.soundEnabled && s.showTimer) {
+        soundPlayer.startLoop(s.volume);
+      } else {
+        soundPlayer.stop();
+      }
+
+      const connChanged = anyMounted !== cdpConnected;
+      cdpConnected = anyMounted;
+      if (connChanged) updateStatusBar();
+      if (panel && (connChanged || tr.changed)) pushPanelState();
+    } finally {
+      polling = false;
+    }
+  }
+
+  // Initial sync of workspace delimiter, output hooks & status bar
+  const initSettings = readSettings();
+  const initWs = getWorkspaceRoot();
+  writeDelimiterConfig(initWs, initSettings.delimiter, false);
+  if (initSettings.guardOutput) {
+    if (initWs && hasOutputHookFiles(initWs)) {
+      setOutputHooksEnabled(initWs, true);
+    } else {
+      promptInstallHooksIfNeeded(false);
+    }
+  } else {
+    setOutputHooksEnabled(initWs, false);
+  }
+  updateStatusBar();
+
+  pollTimer = setInterval(() => { tick(); }, 1000);
+  tick();
+
+  const quotaClient = new QuotaClient((usage) => {
+    cachedUsage = Object.assign({}, cachedUsage || {}, usage);
+    context.globalState.update("antiHelper.usage", cachedUsage);
+    if (panel) pushPanelState();
+  });
+  quotaClient.start(60000);
+
+  context.subscriptions.push({
+    dispose: () => {
+      if (pollTimer) clearInterval(pollTimer);
+      quotaClient.stop();
+      translator.dispose();
+      soundPlayer.stop();
+      if (panel) panel.dispose();
+    },
+  });
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };
