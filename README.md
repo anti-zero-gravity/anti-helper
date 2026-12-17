@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-An all-in-one utility extension for Antigravity IDE (v1.0.3).
+An all-in-one utility extension for Antigravity IDE (v1.0.4).
 
 ![Anti Helper Panel Overview](./clip.png)
 

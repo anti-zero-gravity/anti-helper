@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-Antigravity IDE 向けの統合ユーティリティ拡張機能です（v1.0.3）。
+Antigravity IDE 向けの統合ユーティリティ拡張機能です（v1.0.4）。
 
 ![Anti Helper パネル画面](./clip_ja.png)
 

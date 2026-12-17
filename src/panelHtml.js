@@ -880,11 +880,7 @@ function buildPanelHtml(nonce, cspSource) {
       if (!dragging) return;
       dragging = false; scrollEl.style.cursor = "grab";
     });
-    scrollEl.addEventListener("click", () => {
-      if (dragged) { dragged = false; return; }
-      chartMode = chartMode === "time" ? "turn" : "time";
-      renderChart();
-    });
+    // Interval toggle is only via the btnInterval button (click on chart no longer toggles)
 
     window.addEventListener("message", e => {
       const msg = e.data;

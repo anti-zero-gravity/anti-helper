@@ -497,7 +497,6 @@ function buildComposerInjectedJs() {
           if (!workspaceWords.includes(v)) workspaceWords.push(v);
           pendingActions.push({ type: "addWord", word: v });
           dictInput.value = "";
-          pane.dictStage = 3;
           updateSplitBarPanels(pane, true);
         }
       };

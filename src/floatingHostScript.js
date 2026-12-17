@@ -454,11 +454,7 @@ function buildFloatingHostJs() {
       if (!dragging) return;
       dragging = false; ui.chartScroll.style.cursor = "grab";
     });
-    ui.chartScroll.addEventListener("click", () => {
-      if (dragged) { dragged = false; return; }
-      chartMode = chartMode === "time" ? "turn" : "time";
-      renderChart();
-    });
+    // Interval toggle is only via the btnInterval button (click on chart no longer toggles)
 
     ui.promptViewer = el("div", "prompt-viewer");
     const pvHead = el("div", "prompt-viewer-head");
