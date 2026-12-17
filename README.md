@@ -6,6 +6,8 @@
 
 An all-in-one utility extension for Antigravity IDE (v1.0.3).
 
+![Anti Helper Panel Overview](./clip.png)
+
 ---
 
 ## Key Features
@@ -26,7 +28,24 @@ An all-in-one utility extension for Antigravity IDE (v1.0.3).
   - Right 85%: 3-level display of agent internal reasoning (`thinking`). In Japanese UI mode, thinking logs are automatically translated using a free translation API (the translation cache is stored in the same `brain` folder as the chat log, so deleting a conversation normally removes the cache along with the folder; translation may be skipped or delayed if the free API's usage or rate limit is reached).
 - **Auto-Mask on Send (Input Guard), Output Hook Management & Cache Keepalive Timer**:
   - Workspace management files are consolidated under `.agents/anti-helper/` (synced with `.agents/hooks.json`).
-  - Timer duration accepts up to 4 digits directly (default `280` seconds, default keepalive message `"Reply OK"`).
+  - **Input Guard** automatically inserts delimiters into registered terms before sending chat messages, while **Output Guard** (`PreToolUse` hook) strips delimiters **in memory** before writing clean text directly to disk rather than rewriting files afterward.
+  - **Cache Keepalive Timer**: Defaults to `280` seconds (accepts up to 4 digits) to beat the ~5-minute inactivity disconnect during peak server hours. When the timer expires with no user input, it automatically sends `"Reply OK"` and resets to `0s` to keep your prompt cache warm even while unattended (includes toggles for in-composer timer display and tick-tock audio alerts near expiry).
+  - Top bar controls also provide delimiter selection, one-click debug-port launch shortcut copy, send-key switching (`Ctrl+Enter` / `Enter`), and `JA / EN` toggle (zero-quota internal thinking translation via free API).
+
+---
+
+## Quick Visual Guide (Reading the Panel)
+
+Using the screenshot (`clip.png`) above as a practical walkthrough:
+
+- **Spotting Quota Burn Rate & Server Round-Trips**:
+  - In the default view (`Interval` ON + `Cost` mode), bars reflect effective token cost weights: **Cache = `1/20`**, **Input = `×1`**, and **Output = `×5`**.
+  - Axis labels (`15`, `25`, `30`...) indicate **turn numbers** (e.g., writing fiction with Carbon up through Turn 19). **Gaps** mark turn boundaries, while the **thickness (bar count) of each cluster** shows how many server round-trips occurred within that single turn (e.g., Turn 15 made 1 call, Turn 16 made 6 calls, and the next turn made 20+ calls at a glance).
+  - Hovering over a specific bar—such as the **4th bar of Turn 29** shown in the screenshot—reveals the exact step-level context (e.g., writing out the guide file on Step 4 of Turn 29's prompt).
+- **Knowing When to Run `/compact`**:
+  - Watching the blue cache bars climb across chapters makes it immediately obvious when running `/compact` at a chapter break will save tokens.
+- **Bottom Horizontal Quota Bars**:
+  - On the left green bar, the **thick band shows Weekly Quota** and the **thin centered line shows 5-Hour Quota**; the **orange bar on the right shows Claude Quota**.
 
 ---
 
