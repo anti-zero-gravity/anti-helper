@@ -2,7 +2,7 @@
 
 function buildFloatingHostJs() {
   return `(() => {
-  const HOST_VER = 21;
+  const HOST_VER = 22;
   if (Number(window.__antiHelperFloatVer || 0) >= HOST_VER) return "already_mounted";
   window.__antiHelperFloatVer = HOST_VER;
 
@@ -27,6 +27,8 @@ function buildFloatingHostJs() {
     lang: "ja",
     connected: true,
     ideExePath: "",
+    convId: "",
+    transcriptRev: 0,
     turns: [],
     calls: [],
     cfg: {
@@ -1020,11 +1022,27 @@ function buildFloatingHostJs() {
       try { host.focus({ preventScroll: true }); } catch (_) {}
     }
     if (visible && payload) {
+      const prevConvId = state.convId || "";
       const nextPayload = Object.assign({}, payload);
       if (hasPendingLang) nextPayload.lang = hasPendingLang.value;
       state = Object.assign({}, state, nextPayload);
+      if (
+        typeof nextPayload.convId === "string" &&
+        prevConvId &&
+        nextPayload.convId !== prevConvId &&
+        selectedTurn !== null
+      ) {
+        togglePromptViewer(null);
+      }
       applyState();
-      const sig = state.lang + ":" + (state.turns ? state.turns.length : 0) + ":" + (state.calls ? state.calls.length : 0) + ":" + (state.turns && state.turns.length ? state.turns[state.turns.length - 1].n : 0);
+      const sig = [
+        state.lang,
+        state.convId || "",
+        state.transcriptRev || 0,
+        state.turns ? state.turns.length : 0,
+        state.calls ? state.calls.length : 0,
+        state.turns && state.turns.length ? state.turns[state.turns.length - 1].n : 0,
+      ].join(":");
       if (sig !== lastChartSig) {
         lastChartSig = sig;
         renderChart();

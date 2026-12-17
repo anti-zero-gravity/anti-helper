@@ -2,12 +2,17 @@
 
 function buildComposerInjectedJs() {
   return `(() => {
-  const SCRIPT_VER = 111;
+  const SCRIPT_VER = 112;
   if (window.__antiHelperVer === SCRIPT_VER) return "already_mounted";
   if (window.__antiHelperTimer) {
     clearInterval(window.__antiHelperTimer);
     window.__antiHelperTimer = null;
   }
+  if (window.__antiHelperAbort) {
+    try { window.__antiHelperAbort.abort(); } catch (_) {}
+  }
+  const abortCtrl = new AbortController();
+  window.__antiHelperAbort = abortCtrl;
   document.querySelectorAll(".ah-timer-btn, .ah-sound-btn, .ah-split-bar, .ah-dict-win, .ah-think-win").forEach(el => el.remove());
   const prevStyle = document.getElementById("anti-helper-style");
   if (prevStyle) prevStyle.remove();
@@ -31,8 +36,100 @@ function buildComposerInjectedJs() {
   let workspaceWords = [];
   let thinkingHistory = [];
   let thinkingRev = 0;
+  let thinkingConvId = "";
+  let lastFocusedCascadeId = null;
   let maskCompiled = [];
   const pendingActions = [];
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function readCascadeAttr(el) {
+    if (!el || typeof el.getAttribute !== "function") return null;
+    const raw =
+      el.getAttribute("data-quotable-pane-cascade-id") ||
+      el.getAttribute("data-chat-drop-id") ||
+      el.getAttribute("data-cascade-id") ||
+      "";
+    const s = String(raw).trim();
+    return UUID_RE.test(s) ? s.toLowerCase() : null;
+  }
+
+  function findCascadeIdForNode(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el || typeof el.closest !== "function") return null;
+    const paneEl = el.closest("[data-quotable-pane-cascade-id], [data-chat-drop-id]");
+    const paneCid = readCascadeAttr(paneEl);
+    if (paneCid) return paneCid;
+    const inpEl = el.closest('[aria-label="Message input"][data-lexical-editor="true"]');
+    if (inpEl) {
+      return readCascadeAttr(inpEl.closest("[data-cascade-id]"));
+    }
+    return null;
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.offsetParent !== null) return true;
+    const rects = typeof el.getClientRects === "function" ? el.getClientRects() : null;
+    return Boolean(rects && rects.length > 0 && (rects[0].width > 0 || rects[0].height > 0));
+  }
+
+  function detectActiveConvId() {
+    const activeCid = findCascadeIdForNode(document.activeElement);
+    if (activeCid) {
+      lastFocusedCascadeId = activeCid;
+      return activeCid;
+    }
+
+    const visibleIds = [];
+    const allPaneIds = [];
+    const pushUniq = (arr, id) => {
+      if (id && !arr.includes(id)) arr.push(id);
+    };
+
+    const paneEls = document.querySelectorAll("[data-quotable-pane-cascade-id], [data-chat-drop-id]");
+    for (const el of paneEls) {
+      const cid = readCascadeAttr(el);
+      if (!cid) continue;
+      pushUniq(allPaneIds, cid);
+      if (isElementVisible(el)) pushUniq(visibleIds, cid);
+    }
+
+    for (const pane of panes.values()) {
+      if (pane.isSide || !pane.inp || !pane.inp.isConnected) continue;
+      const cid = readCascadeAttr(pane.inp.closest("[data-cascade-id]"));
+      if (!cid) continue;
+      pushUniq(allPaneIds, cid);
+      if (isElementVisible(pane.inp)) pushUniq(visibleIds, cid);
+    }
+
+    if (lastFocusedCascadeId && visibleIds.includes(lastFocusedCascadeId)) {
+      return lastFocusedCascadeId;
+    }
+    if (visibleIds.length > 0) {
+      lastFocusedCascadeId = visibleIds[0];
+      return visibleIds[0];
+    }
+    if (lastFocusedCascadeId && allPaneIds.includes(lastFocusedCascadeId)) {
+      return lastFocusedCascadeId;
+    }
+    if (allPaneIds.length > 0) {
+      lastFocusedCascadeId = allPaneIds[0];
+      return allPaneIds[0];
+    }
+
+    const m = String(location.href || "").match(new RegExp("/c/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", "i"));
+    return m ? m[1].toLowerCase() : null;
+  }
+
+  document.addEventListener("focusin", (e) => {
+    const cid = findCascadeIdForNode(e.target);
+    if (cid) lastFocusedCascadeId = cid;
+  }, { capture: true, signal: abortCtrl.signal });
+
+  document.addEventListener("pointerdown", (e) => {
+    const cid = findCascadeIdForNode(e.target);
+    if (cid) lastFocusedCascadeId = cid;
+  }, { capture: true, signal: abortCtrl.signal });
 
   function escapeRegExp(str) {
     return str.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
@@ -233,12 +330,14 @@ function buildComposerInjectedJs() {
     if (inp && !hookedInputs.has(inp)) {
       hookedInputs.add(inp);
       inp.addEventListener("keydown", (e) => {
-        if (!window.__antiHelperMounted) return;
+        if (!window.__antiHelperMounted || window.__antiHelperVer !== SCRIPT_VER) return;
         if (e.isComposing || e.keyCode === 229) return;
         if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
         const wantPlain = cfg.sendKey === "Enter";
         const isSend = (e.ctrlKey || e.metaKey) || (wantPlain && !e.ctrlKey && !e.metaKey);
         if (!isSend) return;
+        const cid = findCascadeIdForNode(inp);
+        if (cid) lastFocusedCascadeId = cid;
         interceptBeforeSend(pane, e);
       }, true);
     }
@@ -246,7 +345,9 @@ function buildComposerInjectedJs() {
     if (ctrls.sendBtn && !hookedSendBtns.has(ctrls.sendBtn)) {
       hookedSendBtns.add(ctrls.sendBtn);
       ctrls.sendBtn.addEventListener("click", (e) => {
-        if (!window.__antiHelperMounted) return;
+        if (!window.__antiHelperMounted || window.__antiHelperVer !== SCRIPT_VER) return;
+        const cid = findCascadeIdForNode(inp);
+        if (cid) lastFocusedCascadeId = cid;
         interceptBeforeSend(pane, e);
       }, true);
     }
@@ -658,7 +759,7 @@ function buildComposerInjectedJs() {
       const lastThink = thinkingHistory.length > 0 ? thinkingHistory[thinkingHistory.length - 1] : null;
       const prevCount = Number(pane.thinkWin.dataset.itemCount || "0");
       const prevStage = Number(pane.thinkWin.dataset.stage || "0");
-      const thinkKey = pane.thinkStage + ":" + cfg.lang + ":" + pane.thinkLang + ":" + thinkingRev + ":" + thinkingHistory.length + ":" + (lastThink ? lastThink.n + ":" + (lastThink.text || "").length + ":" + (lastThink.ja || "").length : "empty");
+      const thinkKey = pane.thinkStage + ":" + thinkingConvId + ":" + cfg.lang + ":" + pane.thinkLang + ":" + thinkingRev + ":" + thinkingHistory.length + ":" + (lastThink ? lastThink.n + ":" + (lastThink.text || "").length + ":" + (lastThink.ja || "").length : "empty");
       if (!force && pane.thinkWin.dataset.renderKey === thinkKey) return;
       const keepScrollTop = pane.thinkWin.scrollTop;
       const shouldStickBottom = (prevStage !== pane.thinkStage) || (prevCount !== thinkingHistory.length);
@@ -842,6 +943,9 @@ function buildComposerInjectedJs() {
     if (payload && typeof payload.trRev === "number") {
       thinkingRev = payload.trRev;
     }
+    if (payload && typeof payload.convId === "string") {
+      thinkingConvId = payload.convId;
+    }
 
     syncPanes();
 
@@ -882,7 +986,7 @@ function buildComposerInjectedJs() {
     }
 
     const actions = pendingActions.splice(0, pendingActions.length);
-    return { paneCount: panes.size, shouldWarnSound, actions };
+    return { paneCount: panes.size, shouldWarnSound, actions, activeConvId: detectActiveConvId() };
   };
 
   syncPanes();

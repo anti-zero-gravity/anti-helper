@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { fileURLToPath } = require("url");
 const vscode = require("vscode");
 const { fetchTargets, evaluateOnTarget } = require("./cdpClient");
 const { buildComposerInjectedJs } = require("./injectedScript");
@@ -33,38 +34,110 @@ function getWorkspaceRoot() {
   return folders && folders.length > 0 ? folders[0].uri.fsPath : null;
 }
 
+function normalizeWsPath(p) {
+  if (!p || typeof p !== "string") return "";
+  return path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function extractTargetWorkspacePath(tgt) {
+  const raw = String((tgt && (tgt.url || tgt.title)) || "");
+  const m = raw.match(/[?&]workspaceUri=([^&#]+)/i);
+  if (!m || !m[1]) return "";
+  try {
+    const decodedUri = decodeURIComponent(m[1].replace(/&amp;/gi, "&"));
+    if (!decodedUri) return "";
+    if (/^file:\/\//i.test(decodedUri)) {
+      try {
+        return normalizeWsPath(fileURLToPath(decodedUri));
+      } catch (_) {
+        const stripped = decodeURIComponent(decodedUri.replace(/^file:\/\/\/?/i, ""));
+        return normalizeWsPath(stripped);
+      }
+    }
+    return normalizeWsPath(decodeURIComponent(decodedUri));
+  } catch (_) {
+    return "";
+  }
+}
+
 function selectOwnWindowTargets(targets, wsRoot) {
   const all = Array.isArray(targets) ? targets : [];
   const pages = all.filter((t) => t && t.type === "page");
-  if (pages.length <= 1) {
-    return { ownTargets: all, ownPages: pages };
-  }
-  const names = [];
-  if (wsRoot) names.push(path.basename(wsRoot).toLowerCase());
-  if (vscode.workspace.name) names.push(String(vscode.workspace.name).toLowerCase());
-  const uniqNames = Array.from(new Set(names.filter(Boolean)));
-
-  let ownPages = [];
-  if (uniqNames.length > 0) {
-    ownPages = pages.filter((p) => {
-      const title = String(p.title || "").toLowerCase();
-      return uniqNames.some((n) => title.startsWith(n + " - ") || title === n);
-    });
-    if (ownPages.length === 0) {
-      ownPages = pages.filter((p) => {
-        const title = String(p.title || "").toLowerCase();
-        return uniqNames.some((n) => title.includes(n));
-      });
-    }
-  }
-  if (ownPages.length === 0) {
-    return { ownTargets: all, ownPages: pages };
+  if (pages.length === 0) {
+    return { ownTargets: [], ownPages: [] };
   }
 
   const byId = new Map();
   for (const t of all) {
     if (t && t.id) byId.set(t.id, t);
   }
+
+  const findRootPageId = (tgt) => {
+    let cur = tgt;
+    for (let depth = 0; depth < 8 && cur; depth++) {
+      if (cur.type === "page" && cur.id) return cur.id;
+      if (!cur.parentId) break;
+      cur = byId.get(cur.parentId);
+    }
+    return null;
+  };
+
+  // Map each root page ID -> Set of normalized workspace paths found on its child frames
+  const pageWsMap = new Map();
+  for (const t of all) {
+    const wsPath = extractTargetWorkspacePath(t);
+    if (!wsPath) continue;
+    const pid = findRootPageId(t);
+    if (!pid) continue;
+    if (!pageWsMap.has(pid)) pageWsMap.set(pid, new Set());
+    pageWsMap.get(pid).add(wsPath);
+  }
+
+  const normWs = wsRoot ? normalizeWsPath(wsRoot) : "";
+  let ownPages = [];
+
+  if (normWs) {
+    // 1. Exact full-path match via child iframe workspaceUri parameter
+    ownPages = pages.filter((p) => p.id && pageWsMap.has(p.id) && pageWsMap.get(p.id).has(normWs));
+
+    // 2. Fallback to window title match only among pages not already bound to a different workspace
+    if (ownPages.length === 0) {
+      const unboundPages = pages.filter((p) => !p.id || !pageWsMap.has(p.id) || pageWsMap.get(p.id).size === 0);
+      const names = [path.basename(wsRoot).toLowerCase()];
+      if (vscode && vscode.workspace && vscode.workspace.name) {
+        names.push(String(vscode.workspace.name).toLowerCase());
+      }
+      const uniqNames = Array.from(new Set(names.filter(Boolean)));
+      if (uniqNames.length > 0) {
+        ownPages = unboundPages.filter((p) => {
+          const title = String(p.title || "").toLowerCase();
+          return uniqNames.some((n) => title.startsWith(n + " - ") || title === n);
+        });
+        if (ownPages.length === 0) {
+          ownPages = unboundPages.filter((p) => {
+            const title = String(p.title || "").toLowerCase();
+            return uniqNames.some((n) => title.includes(n));
+          });
+        }
+      }
+      if (ownPages.length === 0 && pages.length === 1 && unboundPages.length === 1) {
+        ownPages = unboundPages;
+      }
+    }
+  } else {
+    // Untitled / no-folder window: prefer pages without a folder workspaceUri
+    const unboundPages = pages.filter((p) => !p.id || !pageWsMap.has(p.id) || pageWsMap.get(p.id).size === 0);
+    if (unboundPages.length > 0) {
+      ownPages = unboundPages;
+    } else if (pages.length === 1) {
+      ownPages = pages;
+    }
+  }
+
+  if (ownPages.length === 0) {
+    return { ownTargets: [], ownPages: [] };
+  }
+
   const ownPageIds = new Set(ownPages.map((p) => p.id).filter(Boolean));
   const belongsToOwnPage = (tgt) => {
     let cur = tgt;
@@ -125,6 +198,7 @@ function activate(context) {
   let usageSyncNeeded = true;
   let quotaClient = null;
   let cdpConnected = false;
+  let lastActiveConvId = null;
   let polling = false;
   let pollTimer = null;
 
@@ -171,6 +245,8 @@ function activate(context) {
       lang: s.lang,
       connected: cdpConnected,
       ideExePath,
+      convId: watcher.convId || lastActiveConvId || "",
+      transcriptRev: watcher.rev || 0,
       turns: turnsWithUris,
       calls: callsWithUris,
       usage: cachedUsage,
@@ -432,33 +508,34 @@ function activate(context) {
       try {
         const allTargets = await fetchTargets(s.port, 1200);
         const { ownTargets, ownPages } = selectOwnWindowTargets(allTargets, wsRoot);
-        const activeConvId = extractActiveConvId(ownTargets);
-        tr = watcher.poll(guardWords, s.delimiter, activeConvId);
-        if (tr && tr.path) translator.setTranscriptPath(tr.path);
-        const enrichedThinking =
-          s.lang === "ja" ? translator.enrichAndEnqueue(watcher.thinking) : watcher.thinking;
-
         const pageUrls = ownPages
           .filter((t) => t && t.webSocketDebuggerUrl)
           .map((t) => t.webSocketDebuggerUrl);
         lastPageTargetUrls = pageUrls;
+
+        const curThinking =
+          s.lang === "ja" ? translator.enrichAndEnqueue(watcher.thinking) : watcher.thinking;
         const syncPayload = JSON.stringify({
           cfg: s,
           guardWords,
           workspaceWords: wsWords,
-          thinking: enrichedThinking,
+          thinking: curThinking,
           trRev: translator.rev,
+          convId: watcher.convId || lastActiveConvId || "",
         });
+
+        let detectedConvId = null;
+        const mountedTargetUrls = [];
         for (const tgt of ownTargets) {
           if (!tgt || !tgt.webSocketDebuggerUrl) continue;
           if (!["page", "iframe", "webview"].includes(tgt.type)) continue;
           try {
-            const hasInp = await evaluateOnTarget(
+            const hasChatPane = await evaluateOnTarget(
               tgt.webSocketDebuggerUrl,
-              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"]\'))',
+              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"], [data-quotable-pane-cascade-id], [data-chat-drop-id]\'))',
               1200
             );
-            if (!hasInp) continue;
+            if (!hasChatPane) continue;
             await evaluateOnTarget(tgt.webSocketDebuggerUrl, injectedJs, 1800);
             const res = await evaluateOnTarget(
               tgt.webSocketDebuggerUrl,
@@ -467,13 +544,47 @@ function activate(context) {
             );
             if (res && typeof res === "object") {
               anyMounted = true;
+              mountedTargetUrls.push(tgt.webSocketDebuggerUrl);
               if (res.shouldWarnSound) anyWarnSound = true;
               if (Array.isArray(res.actions)) allActions.push(...res.actions);
+              if (typeof res.activeConvId === "string" && res.activeConvId) {
+                detectedConvId = res.activeConvId;
+              }
             }
           } catch (_) {
             // skip unreachable target
           }
         }
+
+        if (detectedConvId) {
+          lastActiveConvId = detectedConvId;
+        }
+        const effectiveConvId =
+          lastActiveConvId || (!wsRoot ? extractActiveConvId(ownTargets) : null);
+        tr = watcher.poll(guardWords, s.delimiter, effectiveConvId, wsRoot);
+        if (tr && tr.path) translator.setTranscriptPath(tr.path);
+
+        if (tr && tr.changed && mountedTargetUrls.length > 0) {
+          const nextThinking =
+            s.lang === "ja" ? translator.enrichAndEnqueue(watcher.thinking) : watcher.thinking;
+          const thinkPushPayload = JSON.stringify({
+            thinking: nextThinking,
+            trRev: translator.rev,
+            convId: watcher.convId || lastActiveConvId || "",
+          });
+          for (const wsUrl of mountedTargetUrls) {
+            try {
+              await evaluateOnTarget(
+                wsUrl,
+                `window.__antiHelperSync ? window.__antiHelperSync(${thinkPushPayload}) : null`,
+                1200
+              );
+            } catch (_) {
+              // ignore
+            }
+          }
+        }
+
         if (pageUrls.length > 0) {
           if (floatOpen) {
             await syncFloatingToTargets(pageUrls);
@@ -486,7 +597,7 @@ function activate(context) {
         }
       } catch (_) {
         anyMounted = false;
-        tr = watcher.poll(guardWords, s.delimiter, null);
+        tr = watcher.poll(guardWords, s.delimiter, lastActiveConvId, wsRoot);
         if (tr && tr.path) translator.setTranscriptPath(tr.path);
       }
 
@@ -568,4 +679,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, selectOwnWindowTargets };

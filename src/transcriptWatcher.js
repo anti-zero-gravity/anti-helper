@@ -12,13 +12,29 @@ function getCandidateBrainDirs() {
   ].filter((d) => fs.existsSync(d));
 }
 
+const wsMatchCache = new Map();
+
+function normalizeFsPath(p) {
+  if (!p || typeof p !== "string") return "";
+  return path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function extractConvIdFromPath(transcriptPath) {
+  if (!transcriptPath || typeof transcriptPath !== "string") return null;
+  const norm = transcriptPath.replace(/\\/g, "/");
+  const m = norm.match(/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/\.system_generated\/logs\/transcript\.jsonl$/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
 function findTranscriptByConvId(convId) {
   if (!convId || typeof convId !== "string") return null;
+  const id = convId.trim().toLowerCase();
+  if (!id) return null;
   for (const brainDir of getCandidateBrainDirs()) {
-    const p = path.join(brainDir, convId, ".system_generated", "logs", "transcript.jsonl");
+    const p = path.join(brainDir, id, ".system_generated", "logs", "transcript.jsonl");
     try {
       const st = fs.statSync(p);
-      return { path: p, mtimeMs: st.mtimeMs };
+      return { path: p, mtimeMs: st.mtimeMs, size: st.size, convId: id };
     } catch (_) {
       // ignore missing
     }
@@ -26,9 +42,71 @@ function findTranscriptByConvId(convId) {
   return null;
 }
 
-function findLatestTranscript() {
-  let latestPath = null;
-  let latestMtime = 0;
+function containsWorkspaceBoundary(haystack, normWs) {
+  let idx = haystack.indexOf(normWs);
+  while (idx !== -1) {
+    const after = haystack[idx + normWs.length];
+    if (
+      !after ||
+      after === "/" ||
+      after === '"' ||
+      after === "'" ||
+      after === " " ||
+      after === "\n" ||
+      after === "\r" ||
+      after === "\t" ||
+      after === "]" ||
+      after === ")" ||
+      after === ":"
+    ) {
+      return true;
+    }
+    idx = haystack.indexOf(normWs, idx + 1);
+  }
+  return false;
+}
+
+function transcriptMatchesWorkspace(transcriptPath, normWs, fileSize = 0) {
+  if (!transcriptPath || !normWs) return false;
+  const maxBytes = 65536;
+  const cacheKey = `${normWs}::${transcriptPath}`;
+  const cached = wsMatchCache.get(cacheKey);
+  if (cached) {
+    if (cached.matched) return true;
+    if (fileSize > 0 && fileSize <= cached.checkedBytes) return false;
+    if (cached.checkedBytes >= maxBytes) return false;
+  }
+
+  let matched = false;
+  let bytesRead = 0;
+  let fd = null;
+  try {
+    fd = fs.openSync(transcriptPath, "r");
+    const toRead = fileSize > 0 ? Math.min(maxBytes, fileSize) : maxBytes;
+    const buf = Buffer.alloc(Math.max(1, toRead));
+    bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    const raw = buf.slice(0, bytesRead).toString("utf8");
+    const normText = raw.replace(/\\\\/g, "/").replace(/\\/g, "/").toLowerCase();
+    matched = containsWorkspaceBoundary(normText, normWs);
+  } catch (_) {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch (_) {}
+    }
+  }
+
+  if (wsMatchCache.size > 400) {
+    const oldest = wsMatchCache.keys().next().value;
+    if (oldest !== undefined) wsMatchCache.delete(oldest);
+  }
+  wsMatchCache.set(cacheKey, { checkedBytes: bytesRead, matched });
+  return matched;
+}
+
+function findLatestTranscript(wsRoot = null) {
+  const normWs = wsRoot ? normalizeFsPath(wsRoot) : "";
+  const candidates = [];
 
   for (const brainDir of getCandidateBrainDirs()) {
     let entries;
@@ -42,16 +120,33 @@ function findLatestTranscript() {
       const p = path.join(brainDir, ent.name, ".system_generated", "logs", "transcript.jsonl");
       try {
         const st = fs.statSync(p);
-        if (st.mtimeMs > latestMtime) {
-          latestMtime = st.mtimeMs;
-          latestPath = p;
-        }
+        candidates.push({
+          path: p,
+          mtimeMs: st.mtimeMs,
+          size: st.size,
+          convId: ent.name.toLowerCase(),
+        });
       } catch (_) {
         // ignore missing
       }
     }
   }
-  return latestPath ? { path: latestPath, mtimeMs: latestMtime } : null;
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  if (!normWs) {
+    return candidates[0];
+  }
+
+  const limit = Math.min(candidates.length, 40);
+  for (let i = 0; i < limit; i++) {
+    const cand = candidates[i];
+    if (transcriptMatchesWorkspace(cand.path, normWs, cand.size)) {
+      return cand;
+    }
+  }
+  return null;
 }
 
 function escapeRegExp(str) {
@@ -157,6 +252,8 @@ function formatToolCallItem(nm, args) {
 
 class TranscriptWatcher {
   constructor() {
+    this.convId = null;
+    this.rev = 0;
     this.lastPath = null;
     this.lastMtimeMs = 0;
     this.lastSize = 0;
@@ -165,23 +262,96 @@ class TranscriptWatcher {
     this.thinking = [];
   }
 
-  poll(words, delimiter, preferredConvId) {
-    const found = (preferredConvId && findTranscriptByConvId(preferredConvId)) || findLatestTranscript();
+  _resetToEmpty(nextConvId) {
+    const hadData =
+      this.convId !== nextConvId ||
+      this.lastPath !== null ||
+      this.turns.length > 0 ||
+      this.calls.length > 0 ||
+      this.thinking.length > 0;
+    this.convId = nextConvId;
+    this.lastPath = null;
+    this.lastMtimeMs = 0;
+    this.lastSize = 0;
+    this.turns = [];
+    this.calls = [];
+    this.thinking = [];
+    if (hadData) this.rev += 1;
+    return {
+      changed: hadData,
+      turns: this.turns,
+      calls: this.calls,
+      thinking: this.thinking,
+      path: null,
+      convId: this.convId,
+      rev: this.rev,
+    };
+  }
+
+  poll(words, delimiter, preferredConvId, wsRoot = null) {
+    const normConvId =
+      typeof preferredConvId === "string" && preferredConvId.trim()
+        ? preferredConvId.trim().toLowerCase()
+        : null;
+
+    // When active conversation ID is known from this window's chat pane, NEVER fall back
+    // to another window's or subagent's latest transcript.
+    const found = normConvId
+      ? findTranscriptByConvId(normConvId)
+      : findLatestTranscript(wsRoot);
+
     if (!found) {
-      return { changed: false, turns: this.turns, calls: this.calls, thinking: this.thinking, path: null };
+      if (normConvId) {
+        return this._resetToEmpty(normConvId);
+      }
+      if (wsRoot && this.lastPath !== null) {
+        return this._resetToEmpty(null);
+      }
+      return {
+        changed: false,
+        turns: this.turns,
+        calls: this.calls,
+        thinking: this.thinking,
+        path: null,
+        convId: this.convId,
+        rev: this.rev,
+      };
     }
 
+    const resolvedConvId = found.convId || normConvId || extractConvIdFromPath(found.path);
     let size = 0;
     try {
-      size = fs.statSync(found.path).size;
+      size = typeof found.size === "number" ? found.size : fs.statSync(found.path).size;
     } catch (_) {
-      return { changed: false, turns: this.turns, calls: this.calls, thinking: this.thinking, path: this.lastPath };
+      return {
+        changed: false,
+        turns: this.turns,
+        calls: this.calls,
+        thinking: this.thinking,
+        path: this.lastPath,
+        convId: this.convId,
+        rev: this.rev,
+      };
     }
 
-    if (found.path === this.lastPath && found.mtimeMs === this.lastMtimeMs && size === this.lastSize) {
-      return { changed: false, turns: this.turns, calls: this.calls, thinking: this.thinking, path: this.lastPath };
+    if (
+      found.path === this.lastPath &&
+      found.mtimeMs === this.lastMtimeMs &&
+      size === this.lastSize &&
+      resolvedConvId === this.convId
+    ) {
+      return {
+        changed: false,
+        turns: this.turns,
+        calls: this.calls,
+        thinking: this.thinking,
+        path: this.lastPath,
+        convId: this.convId,
+        rev: this.rev,
+      };
     }
 
+    this.convId = resolvedConvId;
     this.lastPath = found.path;
     this.lastMtimeMs = found.mtimeMs;
     this.lastSize = size;
@@ -198,7 +368,15 @@ class TranscriptWatcher {
     try {
       raw = fs.readFileSync(found.path, "utf8");
     } catch (_) {
-      return { changed: false, turns: this.turns, calls: this.calls, thinking: this.thinking, path: this.lastPath };
+      return {
+        changed: false,
+        turns: this.turns,
+        calls: this.calls,
+        thinking: this.thinking,
+        path: this.lastPath,
+        convId: this.convId,
+        rev: this.rev,
+      };
     }
 
     let curTurn = null;
@@ -405,12 +583,22 @@ class TranscriptWatcher {
     this.turns = turns;
     this.calls = calls;
     this.thinking = thinking;
-    return { changed: true, turns: this.turns, calls: this.calls, thinking: this.thinking, path: this.lastPath };
+    this.rev += 1;
+    return {
+      changed: true,
+      turns: this.turns,
+      calls: this.calls,
+      thinking: this.thinking,
+      path: this.lastPath,
+      convId: this.convId,
+      rev: this.rev,
+    };
   }
 }
 
 module.exports = {
   TranscriptWatcher,
+  findTranscriptByConvId,
   findLatestTranscript,
   decodeMaskedText,
 };

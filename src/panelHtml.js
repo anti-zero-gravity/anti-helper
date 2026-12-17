@@ -393,6 +393,8 @@ function buildPanelHtml(nonce, cspSource) {
       lang: "ja",
       connected: false,
       ideExePath: "",
+      convId: "",
+      transcriptRev: 0,
       turns: [],
       calls: [],
       cfg: {
@@ -887,7 +889,17 @@ function buildPanelHtml(nonce, cspSource) {
     window.addEventListener("message", e => {
       const msg = e.data;
       if (!msg || msg.type !== "state") return;
+      const prevConvId = state.convId || "";
       state = Object.assign({}, state, msg.payload);
+      if (
+        msg.payload &&
+        typeof msg.payload.convId === "string" &&
+        prevConvId &&
+        msg.payload.convId !== prevConvId &&
+        selectedPromptTurn !== null
+      ) {
+        togglePromptViewer(null);
+      }
       applyI18n();
       applyCfgToControls();
       renderChart();

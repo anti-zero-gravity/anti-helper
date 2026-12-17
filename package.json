@@ -2,7 +2,7 @@
   "name": "anti-helper",
   "displayName": "Anti Helper",
   "description": "%ext.description%",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "icon": "icon.png",
   "publisher": "anti-helper-local",
   "license": "MIT",
