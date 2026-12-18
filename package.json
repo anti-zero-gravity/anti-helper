@@ -2,7 +2,7 @@
   "name": "anti-helper",
   "displayName": "Anti Helper",
   "description": "%ext.description%",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "icon": "icon.png",
   "publisher": "anti-helper-local",
   "license": "MIT",
@@ -80,6 +80,11 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.guardInput%"
+        },
+        "antiHelper.sendToGeminiApp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Route protected composer input to Gemini desktop app instead of IDE"
         },
         "antiHelper.guardOutput": {
           "type": "boolean",

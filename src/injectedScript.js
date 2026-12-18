@@ -2,7 +2,7 @@
 
 function buildComposerInjectedJs() {
   return `(() => {
-  const SCRIPT_VER = 112;
+  const SCRIPT_VER = 129;
   if (window.__antiHelperVer === SCRIPT_VER) return "already_mounted";
   if (window.__antiHelperTimer) {
     clearInterval(window.__antiHelperTimer);
@@ -13,7 +13,7 @@ function buildComposerInjectedJs() {
   }
   const abortCtrl = new AbortController();
   window.__antiHelperAbort = abortCtrl;
-  document.querySelectorAll(".ah-timer-btn, .ah-sound-btn, .ah-split-bar, .ah-dict-win, .ah-think-win").forEach(el => el.remove());
+  document.querySelectorAll(".ah-timer-btn, .ah-sound-btn, .ah-split-bar, .ah-dict-win, .ah-think-win, .ah-app-dlg").forEach(el => el.remove());
   const prevStyle = document.getElementById("anti-helper-style");
   if (prevStyle) prevStyle.remove();
 
@@ -28,6 +28,7 @@ function buildComposerInjectedJs() {
     sendKey: "Ctrl+Enter",
     delimiter: "_",
     guardInput: true,
+    sendToGeminiApp: false,
     keepAliveMessage: "Reply OK",
     maxAutoSend: 100
   };
@@ -39,6 +40,15 @@ function buildComposerInjectedJs() {
   let thinkingConvId = "";
   let lastFocusedCascadeId = null;
   let maskCompiled = [];
+  let pendingAppSend = null;
+  let appContextAttached = false;
+  let appChecking = false;
+  let appBlinkTimer = null;
+  let appBlinkRed = false;
+  let lastAlertSeq = 0;
+  let lastCheckOkSeq = 0;
+  let pendingSendBeforeDialog = null;
+  let globalContext = { mcps: [], skills: [], hasGlobalGeminiMd: true };
   const pendingActions = [];
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -304,12 +314,565 @@ function buildComposerInjectedJs() {
     return changed;
   }
 
+  function clearComposerInput(inp) {
+    if (!inp || !inp.isConnected) return;
+    let cleared = false;
+    try {
+      const ed = inp.__lexicalEditor;
+      if (ed && ed._nodes && typeof ed.update === "function") {
+        const pE = ed._nodes.get("paragraph");
+        if (pE && pE.klass) {
+          ed.update(() => {
+            const st = ed._pendingEditorState || ed.getEditorState();
+            const root = st._nodeMap.get("root");
+            const wr = root.clear();
+            const p = new pE.klass();
+            wr.append(p);
+            if (typeof p.select === "function") p.select();
+          }, { discrete: true });
+          cleared = true;
+        }
+      }
+    } catch (_) {}
+    if (!cleared) {
+      try {
+        inp.focus();
+        document.execCommand("selectAll", false, null);
+        document.execCommand("delete", false, null);
+      } catch (_) {}
+    }
+  }
+
+  function updateAppSendZone(pane) {
+    if (!pane || !pane.appSendZone || !pane.appSendHandle) return;
+    const isEn = cfg.lang === "en";
+    if (appBlinkTimer) {
+      pane.appSendZone.style.background = "transparent";
+      pane.appSendHandle.style.background = appBlinkRed ? "#ef4444" : "transparent";
+      pane.appSendHandle.style.opacity = appBlinkRed ? "0.95" : "0";
+      pane.appSendZone.title = isEn ? "Gemini App not found" : "Gemini アプリが見つかりません";
+      return;
+    }
+    const on = Boolean(cfg.sendToGeminiApp);
+    pane.appSendZone.style.background = on ? "rgba(229,146,82,0.88)" : "transparent";
+    if (on) {
+      pane.appSendHandle.style.background = "#ffffff";
+      pane.appSendHandle.style.opacity = "0.9";
+    } else if (appChecking || appContextAttached) {
+      pane.appSendHandle.style.background = "#f97316";
+      pane.appSendHandle.style.opacity = "0.95";
+    } else {
+      pane.appSendHandle.style.background = "#3b82f6";
+      pane.appSendHandle.style.opacity = "0.75";
+    }
+    pane.appSendZone.title = on
+      ? (isEn ? "Target: Gemini App (Click: IDE / Ctrl+Click: Reset)" : "送信先: Gemini App（クリック: IDE / Ctrl+クリック: 強制消灯・再読込）")
+      : appChecking
+        ? (isEn ? "Checking Gemini App..." : "Gemini アプリを確認中...")
+        : appContextAttached
+          ? (isEn ? "Target: IDE (App connected / Click: Gemini App / Ctrl+Click: Reset)" : "送信先: IDE（App接続済み / クリック: Gemini App / Ctrl+クリック: 強制消灯）")
+          : (isEn ? "Target: IDE (Click: Gemini App)" : "送信先: IDE（クリックで Gemini App へ切替）");
+  }
+
+  function triggerAppRedBlink() {
+    if (appBlinkTimer) { clearInterval(appBlinkTimer); appBlinkTimer = null; }
+    appChecking = false;
+    cfg.sendToGeminiApp = false;
+    appContextAttached = false;
+    pendingAppSend = { value: false, until: Date.now() + 3500 };
+    let steps = 0;
+    appBlinkRed = true;
+    for (const p of panes.values()) updateAppSendZone(p);
+    appBlinkTimer = setInterval(() => {
+      steps += 1;
+      if (steps >= 6) {
+        clearInterval(appBlinkTimer);
+        appBlinkTimer = null;
+        appBlinkRed = false;
+        for (const p of panes.values()) updateAppSendZone(p);
+        return;
+      }
+      appBlinkRed = (steps % 2 === 0);
+      for (const p of panes.values()) updateAppSendZone(p);
+    }, 500);
+  }
+
+  function showForAppDialog(onChoice) {
+    document.querySelectorAll(".ah-app-dlg").forEach(el => el.remove());
+    const isEn = cfg.lang === "en";
+    const dlg = document.createElement("div");
+    dlg.className = "ah-app-dlg";
+    dlg.style.cssText = "position:fixed;z-index:999999;width:450px;max-width:94vw;max-height:calc(100vh - 16px);display:flex;flex-direction:column;background:#ffffff;color:#1e293b;border:1px solid rgba(148,163,184,0.65);border-radius:10px;box-shadow:0 10px 28px rgba(15,23,42,0.22);font-size:12px;line-height:1.5;overflow:hidden;user-select:none;";
+
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:rgba(241,245,249,0.95);border-bottom:1px solid rgba(148,163,184,0.35);cursor:move;font-weight:700;flex-shrink:0;";
+    const title = document.createElement("span");
+    title.textContent = isEn ? "Send Initial Context" : "初期設定送信";
+    const btnX = document.createElement("button");
+    btnX.type = "button";
+    btnX.textContent = "×";
+    btnX.style.cssText = "border:none;background:transparent;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:0 2px;";
+    head.appendChild(title);
+    head.appendChild(btnX);
+
+    const SEL_KEY = "ah_for_app_selection";
+    let savedSel = { globalGemini: false, mcps: {}, skills: {}, globalRules: {}, wsSkills: {}, wsRules: {} };
+    try {
+      const rawSel = JSON.parse(localStorage.getItem(SEL_KEY) || "null");
+      if (rawSel && typeof rawSel === "object") {
+        savedSel = {
+          globalGemini: rawSel.globalGemini === true,
+          mcps: rawSel.mcps && typeof rawSel.mcps === "object" ? rawSel.mcps : {},
+          skills: rawSel.skills && typeof rawSel.skills === "object" ? rawSel.skills : {},
+          globalRules: rawSel.globalRules && typeof rawSel.globalRules === "object" ? rawSel.globalRules : {},
+          wsSkills: rawSel.wsSkills && typeof rawSel.wsSkills === "object" ? rawSel.wsSkills : {},
+          wsRules: rawSel.wsRules && typeof rawSel.wsRules === "object" ? rawSel.wsRules : {},
+        };
+      }
+    } catch (_) {}
+
+    const body = document.createElement("div");
+    body.style.cssText = "padding:10px 12px;";
+
+    const rawMcps = Array.isArray(globalContext && globalContext.mcps) ? globalContext.mcps : [];
+    const mcpItems = rawMcps.map((item) =>
+      typeof item === "string" ? { name: item } : { name: String(item && item.name ? item.name : "") }
+    ).filter((item) => item.name);
+    const skillNames = Array.isArray(globalContext && globalContext.skills) ? globalContext.skills : [];
+    const rawGlobalRules = Array.isArray(globalContext && globalContext.globalRules) ? globalContext.globalRules : [];
+    const globalRuleItems = rawGlobalRules.map((item) =>
+      typeof item === "string" ? { label: item, path: item } : { label: String(item && item.label ? item.label : ""), path: String(item && item.path ? item.path : "") }
+    ).filter((item) => item.label);
+    const rawWsSkills = Array.isArray(globalContext && globalContext.workspaceSkills) ? globalContext.workspaceSkills : [];
+    const wsSkillItems = rawWsSkills.map((item) =>
+      typeof item === "string" ? { name: item, path: item } : { name: String(item && item.name ? item.name : ""), path: String(item && item.path ? item.path : "") }
+    ).filter((item) => item.name);
+    const rawWsRules = Array.isArray(globalContext && globalContext.workspaceRules) ? globalContext.workspaceRules : [];
+    const wsRuleItems = rawWsRules.map((item) =>
+      typeof item === "string" ? { label: item, path: item } : { label: String(item && item.label ? item.label : ""), path: String(item && item.path ? item.path : "") }
+    ).filter((item) => item.label);
+    const listMaxH = Math.max(120, window.innerHeight - 170);
+    const listBox = document.createElement("div");
+    listBox.style.cssText = "padding:8px 10px;border:1px solid rgba(148,163,184,0.35);border-radius:7px;background:rgba(248,250,252,0.9);max-height:" + listMaxH + "px;overflow-y:auto;";
+
+    const mcpChecks = {};
+    const wsSkillChecks = {};
+    const wsRuleChecks = {};
+    const skillChecks = {};
+    const globalRuleChecks = {};
+    const persistSelection = () => {
+      const mcpsMap = Object.assign({}, savedSel.mcps);
+      for (const item of mcpItems) {
+        if (mcpChecks[item.name]) {
+          mcpsMap[item.name] = Boolean(mcpChecks[item.name].checked);
+        }
+      }
+      const wsSkillsMap = Object.assign({}, savedSel.wsSkills);
+      for (const item of wsSkillItems) {
+        const key = item.path || item.name;
+        if (wsSkillChecks[key]) wsSkillsMap[key] = Boolean(wsSkillChecks[key].checked);
+      }
+      const wsRulesMap = Object.assign({}, savedSel.wsRules);
+      for (const item of wsRuleItems) {
+        const key = item.path || item.label;
+        if (wsRuleChecks[key]) wsRulesMap[key] = Boolean(wsRuleChecks[key].checked);
+      }
+      const skillsMap = Object.assign({}, savedSel.skills);
+      for (const name of skillNames) {
+        if (skillChecks[name]) skillsMap[name] = Boolean(skillChecks[name].checked);
+      }
+      const globalRulesMap = Object.assign({}, savedSel.globalRules);
+      for (const item of globalRuleItems) {
+        const key = item.path || item.label;
+        if (globalRuleChecks[key]) globalRulesMap[key] = Boolean(globalRuleChecks[key].checked);
+      }
+      savedSel = {
+        globalGemini: Boolean(geminiCb.checked),
+        mcps: mcpsMap,
+        wsSkills: wsSkillsMap,
+        wsRules: wsRulesMap,
+        skills: skillsMap,
+        globalRules: globalRulesMap,
+      };
+      try { localStorage.setItem(SEL_KEY, JSON.stringify(savedSel)); } catch (_) {}
+    };
+
+    const mcpTitle = document.createElement("div");
+    mcpTitle.style.cssText = "font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;";
+    mcpTitle.textContent = "MCP";
+    listBox.appendChild(mcpTitle);
+
+    if (mcpItems.length === 0) {
+      const emptyMcp = document.createElement("div");
+      emptyMcp.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyMcp.textContent = isEn ? "(No MCP servers found)" : "（MCP 設定なし）";
+      listBox.appendChild(emptyMcp);
+    } else {
+      for (const item of mcpItems) {
+        const row = document.createElement("label");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = savedSel.mcps[item.name] === true;
+        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+        cb.addEventListener("change", persistSelection);
+        const lbl = document.createElement("span");
+        lbl.textContent = item.name;
+        row.appendChild(cb);
+        row.appendChild(lbl);
+        listBox.appendChild(row);
+        mcpChecks[item.name] = cb;
+      }
+    }
+
+    const wsTitle = document.createElement("div");
+    wsTitle.style.cssText = "font-size:11px;font-weight:700;color:#475569;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);margin-bottom:4px;";
+    wsTitle.textContent = isEn ? "Workspace Local Settings" : "ワークスペース内ローカル設定";
+    listBox.appendChild(wsTitle);
+
+    if (wsRuleItems.length === 0 && wsSkillItems.length === 0) {
+      const emptyWs = document.createElement("div");
+      emptyWs.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyWs.textContent = isEn ? "(No workspace local settings found)" : "（ワークスペース内ローカル設定なし）";
+      listBox.appendChild(emptyWs);
+    } else {
+      for (const item of wsSkillItems) {
+        const key = item.path || item.name;
+        const row = document.createElement("label");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = savedSel.wsSkills[key] === true;
+        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+        cb.addEventListener("change", persistSelection);
+        const lbl = document.createElement("span");
+        lbl.textContent = item.name;
+        row.appendChild(cb);
+        row.appendChild(lbl);
+        listBox.appendChild(row);
+        wsSkillChecks[key] = cb;
+      }
+      for (const item of wsRuleItems) {
+        const key = item.path || item.label;
+        const row = document.createElement("label");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;font-weight:600;color:#1e293b;";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = savedSel.wsRules[key] === true;
+        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+        cb.addEventListener("change", persistSelection);
+        const lbl = document.createElement("span");
+        lbl.textContent = item.label;
+        row.appendChild(cb);
+        row.appendChild(lbl);
+        listBox.appendChild(row);
+        wsRuleChecks[key] = cb;
+      }
+    }
+
+    const secTitle = document.createElement("div");
+    secTitle.style.cssText = "font-size:10px;font-weight:700;letter-spacing:-0.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);margin-bottom:4px;";
+    secTitle.textContent = isEn ? "Global settings below are copied by content (not path)" : "以下のグローバル設定ではpathではなく内容をコピー添付します";
+    listBox.appendChild(secTitle);
+
+    if (skillNames.length === 0 && globalRuleItems.length === 0) {
+      const emptyEl = document.createElement("div");
+      emptyEl.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyEl.textContent = isEn ? "(No global skills/rules found)" : "（グローバルスキル・ルールなし）";
+      listBox.appendChild(emptyEl);
+    } else {
+      for (const name of skillNames) {
+        const row = document.createElement("label");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = savedSel.skills[name] === true;
+        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+        cb.addEventListener("change", persistSelection);
+        const lbl = document.createElement("span");
+        lbl.textContent = name;
+        row.appendChild(cb);
+        row.appendChild(lbl);
+        listBox.appendChild(row);
+        skillChecks[name] = cb;
+      }
+      for (const item of globalRuleItems) {
+        const key = item.path || item.label;
+        const row = document.createElement("label");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = savedSel.globalRules[key] === true;
+        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+        cb.addEventListener("change", persistSelection);
+        const lbl = document.createElement("span");
+        lbl.textContent = item.label;
+        row.appendChild(cb);
+        row.appendChild(lbl);
+        listBox.appendChild(row);
+        globalRuleChecks[key] = cb;
+      }
+    }
+
+    const geminiRow = document.createElement("label");
+    geminiRow.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);cursor:pointer;font-size:12px;font-weight:600;color:#1e293b;";
+    const geminiCb = document.createElement("input");
+    geminiCb.type = "checkbox";
+    geminiCb.checked = savedSel.globalGemini === true;
+    geminiCb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
+    geminiCb.addEventListener("change", persistSelection);
+    const geminiLbl = document.createElement("span");
+    geminiLbl.textContent = "GEMINI.md";
+    geminiRow.appendChild(geminiCb);
+    geminiRow.appendChild(geminiLbl);
+    listBox.appendChild(geminiRow);
+    body.appendChild(listBox);
+
+    const p2 = document.createElement("div");
+    p2.style.cssText = "margin-top:6px;font-size:10px;line-height:1.4;letter-spacing:-0.1px;color:#64748b;";
+    const p2Line1 = document.createElement("div");
+    p2Line1.style.cssText = "white-space:nowrap;";
+    p2Line1.textContent = isEn
+      ? "App will not auto-reload files edited by you or IDE."
+      : "ユーザーやIDEからファイルを更新してもappは自動で読み直しません";
+    const p2Line2 = document.createElement("div");
+    p2Line2.style.cssText = "white-space:nowrap;";
+    p2Line2.textContent = isEn
+      ? "Use Ctrl+App OFF to reopen this dialog and resend."
+      : "Ctrl+app offでダイアログを再表示、再送信できます";
+    p2.appendChild(p2Line1);
+    p2.appendChild(p2Line2);
+    body.appendChild(p2);
+
+    const foot = document.createElement("div");
+    foot.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid rgba(148,163,184,0.25);background:rgba(248,250,252,0.85);flex-shrink:0;";
+    const footNote = document.createElement("div");
+    footNote.style.cssText = "font-size:10px;line-height:1.35;color:#64748b;text-align:left;";
+    const footLine1 = document.createElement("div");
+    footLine1.textContent = isEn
+      ? "In a new chat, confirm Task mode and"
+      : "新規チャットからタスクモード、ファイルには";
+    const footLine2 = document.createElement("div");
+    footLine2.textContent = isEn
+      ? "that your workspace is added to Files"
+      : "ワークスペースが追加されていることを確認して下さい";
+    footNote.appendChild(footLine1);
+    footNote.appendChild(footLine2);
+    const btnWrap = document.createElement("div");
+    btnWrap.style.cssText = "display:flex;align-items:center;gap:8px;flex-shrink:0;";
+    const btnNo = document.createElement("button");
+    btnNo.type = "button";
+    btnNo.textContent = isEn ? "Skip" : "スキップ";
+    btnNo.style.cssText = "padding:4px 12px;border-radius:6px;border:1px solid rgba(148,163,184,0.6);background:#ffffff;color:#334155;cursor:pointer;font-size:12px;";
+    const btnYes = document.createElement("button");
+    btnYes.type = "button";
+    btnYes.textContent = isEn ? "Set" : "設定";
+    btnYes.style.cssText = "padding:4px 14px;border-radius:6px;border:none;background:rgba(229,146,82,0.95);color:#ffffff;cursor:pointer;font-size:12px;font-weight:700;";
+    btnWrap.appendChild(btnNo);
+    btnWrap.appendChild(btnYes);
+    foot.appendChild(footNote);
+    foot.appendChild(btnWrap);
+
+    dlg.appendChild(head);
+    dlg.appendChild(body);
+    dlg.appendChild(foot);
+    document.body.appendChild(dlg);
+
+    const itemRows = Math.max(1, mcpItems.length) + Math.max(1, wsSkillItems.length + wsRuleItems.length) + Math.max(1, skillNames.length + globalRuleItems.length) + 1;
+    const estListH = Math.min(listMaxH, 84 + itemRows * 22);
+    const estDlgH = 165 + estListH;
+    const dlgW = dlg.offsetWidth || 450;
+    const dlgH = Math.min(window.innerHeight - 16, Math.max(dlg.offsetHeight || 0, estDlgH));
+    const maxLeft = Math.max(8, window.innerWidth - dlgW - 8);
+    const maxTop = Math.max(8, window.innerHeight - dlgH - 8);
+
+    const POS_KEY = "ah_for_app_dlg_pos";
+    let left = Math.min(maxLeft, Math.max(8, Math.floor((window.innerWidth - dlgW) / 2)));
+    let top = 8;
+    try {
+      const saved = JSON.parse(localStorage.getItem(POS_KEY) || "null");
+      if (saved && typeof saved.left === "number" && typeof saved.top === "number") {
+        left = Math.min(Math.max(8, saved.left), maxLeft);
+        top = Math.min(Math.max(8, saved.top), maxTop);
+      }
+    } catch (_) {}
+    dlg.style.left = left + "px";
+    dlg.style.top = top + "px";
+
+    if (listBox.scrollHeight > listBox.clientHeight + 2) {
+      setTimeout(() => {
+        try { listBox.scrollTo({ top: listBox.scrollHeight, behavior: "smooth" }); } catch (_) { listBox.scrollTop = listBox.scrollHeight; }
+      }, 150);
+    }
+
+    let drag = null;
+    const onMove = (ev) => {
+      if (!drag) return;
+      const nl = Math.min(Math.max(4, ev.clientX - drag.dx), Math.max(4, window.innerWidth - dlg.offsetWidth - 4));
+      const nt = Math.min(Math.max(4, ev.clientY - drag.dy), Math.max(4, window.innerHeight - dlg.offsetHeight - 4));
+      dlg.style.left = nl + "px";
+      dlg.style.top = nt + "px";
+    };
+    const onUp = () => {
+      if (!drag) return;
+      drag = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      try { localStorage.setItem(POS_KEY, JSON.stringify({ left: parseInt(dlg.style.left, 10) || 0, top: parseInt(dlg.style.top, 10) || 0 })); } catch (_) {}
+    };
+    head.addEventListener("mousedown", (ev) => {
+      if (ev.target === btnX) return;
+      const r = dlg.getBoundingClientRect();
+      drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+
+    const LAST_BTN_KEY = "ah_for_app_last_btn";
+    const close = (choice) => {
+      persistSelection();
+      if (choice === true || choice === false) {
+        try { localStorage.setItem(LAST_BTN_KEY, choice ? "yes" : "no"); } catch (_) {}
+      }
+      const selection = {
+        includeGlobalGemini: Boolean(geminiCb.checked),
+        selectedMcps: mcpItems
+          .filter(item => mcpChecks[item.name] && mcpChecks[item.name].checked)
+          .map(item => item.name),
+        selectedWorkspaceSkills: wsSkillItems
+          .filter(item => {
+            const key = item.path || item.name;
+            return wsSkillChecks[key] && wsSkillChecks[key].checked;
+          })
+          .map(item => item.path || item.name),
+        selectedWorkspaceRules: wsRuleItems
+          .filter(item => {
+            const key = item.path || item.label;
+            return wsRuleChecks[key] && wsRuleChecks[key].checked;
+          })
+          .map(item => item.path || item.label),
+        selectedGlobalSkills: skillNames.filter(name => skillChecks[name] && skillChecks[name].checked),
+        selectedGlobalRules: globalRuleItems
+          .filter(item => {
+            const key = item.path || item.label;
+            return globalRuleChecks[key] && globalRuleChecks[key].checked;
+          })
+          .map(item => item.path || item.label),
+      };
+      window.removeEventListener("keydown", onKey, true);
+      dlg.remove();
+      if (choice !== null) onChoice(choice, selection);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); close(null); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    btnYes.addEventListener("click", () => close(true));
+    btnNo.addEventListener("click", () => close(false));
+    btnX.addEventListener("click", () => close(null));
+    let lastBtn = "yes";
+    try {
+      const savedBtn = localStorage.getItem(LAST_BTN_KEY);
+      if (savedBtn === "no" || savedBtn === "yes") lastBtn = savedBtn;
+    } catch (_) {}
+    if (lastBtn === "no") btnNo.focus();
+    else btnYes.focus();
+  }
+
+  function fileUriToWinPath(uri) {
+    if (!uri || typeof uri !== "string") return "";
+    let p = uri.trim();
+    if (p.toLowerCase().startsWith("file://")) {
+      p = p.slice(7);
+      try { p = decodeURIComponent(p); } catch (_) {}
+      if (p.length >= 3 && p[0] === "/" && p[2] === ":") p = p.slice(1);
+      if (p.length >= 2 && p[1] === ":") p = p[0].toUpperCase() + p.slice(1);
+      p = p.split("/").join("\\\\");
+    }
+    return p.indexOf(" ") >= 0 ? '"' + p + '"' : p;
+  }
+
+  function extractUriFromMentionNode(node) {
+    if (!node || typeof node !== "object") return "";
+    const findUri = (obj, depth) => {
+      if (!obj || typeof obj !== "object" || depth > 4) return "";
+      if (typeof obj.absoluteUri === "string" && obj.absoluteUri) return obj.absoluteUri;
+      if (typeof obj.uri === "string" && obj.uri) return obj.uri;
+      if (typeof obj.fsPath === "string" && obj.fsPath) return obj.fsPath;
+      for (const k of Object.keys(obj)) {
+        const v = obj[k];
+        if (v && typeof v === "object") {
+          const found = findUri(v, depth + 1);
+          if (found) return found;
+        }
+      }
+      return "";
+    };
+    if (node.data && typeof node.data.data === "string") {
+      try {
+        const parsed = JSON.parse(node.data.data);
+        const u = findUri(parsed, 0);
+        if (u) return u;
+      } catch (_) {}
+    }
+    return findUri(node.data, 0) || findUri(node, 0);
+  }
+
+  function extractComposerTextForApp(inp, applyMask) {
+    const fallback = () => {
+      const raw = (inp && inp.innerText) || "";
+      return applyMask ? maskInputText(raw) : raw;
+    };
+    try {
+      const ed = inp && inp.__lexicalEditor;
+      if (!ed || typeof ed.getEditorState !== "function") return fallback();
+      const json = ed.getEditorState().toJSON();
+      const root = json && json.root;
+      if (!root || !Array.isArray(root.children)) return fallback();
+      const walk = (n) => {
+        if (!n || typeof n !== "object") return "";
+        if (n.type === "text") {
+          const t = typeof n.text === "string" ? n.text : "";
+          return applyMask ? maskInputText(t) : t;
+        }
+        if (n.type === "linebreak") return "\\n";
+        if (n.type === "contextScopeItemMention" || (n.data && typeof n.data.data === "string")) {
+          const uri = extractUriFromMentionNode(n);
+          if (uri) return fileUriToWinPath(uri);
+        }
+        if (Array.isArray(n.children)) return n.children.map(walk).join("");
+        return typeof n.text === "string" ? (applyMask ? maskInputText(n.text) : n.text) : "";
+      };
+      return root.children.map(walk).join("\\n");
+    } catch (_) {
+      return fallback();
+    }
+  }
+
   function interceptBeforeSend(pane, e) {
-    if (!cfg.guardInput || pane.isSending || pane.bypassMaskOnce) return;
+    if (pane.isSending || pane.bypassMaskOnce) return;
     const inp = pane.inp;
     if (!inp || !inp.isConnected) return;
+
+    if (cfg.sendToGeminiApp) {
+      const outText = extractComposerTextForApp(inp, Boolean(cfg.guardInput));
+      if (!outText.trim()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!appContextAttached) {
+        pendingSendBeforeDialog = { inp, outText };
+        pendingActions.push({ type: "checkGeminiAppForSend" });
+      } else {
+        clearComposerInput(inp);
+        pendingActions.push({ type: "sendToGeminiApp", text: outText, includeForApp: false });
+      }
+      return;
+    }
+
     const raw = inp.innerText || "";
     if (!raw.trim()) return;
+
+    if (!cfg.guardInput) return;
     if (maskInputText(raw) === raw) return;
     const ctrls = getPaneControls(inp);
     if (!ctrls.sendBtn || ctrls.sendBtn.disabled) return;
@@ -537,7 +1100,7 @@ function buildComposerInjectedJs() {
         }
       });
 
-      // Fixed Slim Split Bar (height 18px, Left 15% Dict | Right 85% Thinking)
+      // Fixed Slim Split Bar (height 18px, Left 15% Dict | Center 70% Thinking | Right 15% Send Target Toggle)
       const splitBar = document.createElement("div");
       splitBar.className = "ah-split-bar";
       splitBar.style.cssText = "width:100%;height:18px;margin-bottom:4px;display:flex;align-items:stretch;border:1px solid rgba(148,163,184,0.45);border-radius:6px;background:rgba(241,245,249,0.85);overflow:hidden;user-select:none;";
@@ -563,7 +1126,7 @@ function buildComposerInjectedJs() {
       });
 
       const thinkZone = document.createElement("div");
-      thinkZone.style.cssText = "flex:1;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 6px;";
+      thinkZone.style.cssText = "flex:1;position:relative;display:flex;align-items:center;justify-content:center;border-right:1px solid rgba(148,163,184,0.4);cursor:pointer;padding:0 6px;";
 
       const thinkHandle = document.createElement("span");
       thinkHandle.style.cssText = "width:40px;height:3px;border-radius:999px;background:#64748b;opacity:0.5;pointer-events:none;";
@@ -668,8 +1231,39 @@ function buildComposerInjectedJs() {
         updateSplitBarPanels(pane, true);
       });
 
+      const appSendZone = document.createElement("div");
+      appSendZone.style.cssText = "width:15%;display:flex;align-items:center;justify-content:center;cursor:pointer;";
+      const appSendHandle = document.createElement("span");
+      appSendHandle.style.cssText = "width:16px;height:3px;border-radius:999px;background:#3b82f6;opacity:0.75;pointer-events:none;";
+      appSendZone.appendChild(appSendHandle);
+      appSendZone.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (appBlinkTimer) { clearInterval(appBlinkTimer); appBlinkTimer = null; appBlinkRed = false; }
+        if (e.ctrlKey) {
+          appChecking = false;
+          cfg.sendToGeminiApp = false;
+          appContextAttached = false;
+          pendingAppSend = { value: false, until: Date.now() + 4000 };
+          for (const p of panes.values()) updateAppSendZone(p);
+          pendingActions.push({ type: "setSendToGeminiApp", enabled: false, resetBridge: true });
+        } else if (cfg.sendToGeminiApp) {
+          appChecking = false;
+          cfg.sendToGeminiApp = false;
+          pendingAppSend = { value: false, until: Date.now() + 4000 };
+          for (const p of panes.values()) updateAppSendZone(p);
+          pendingActions.push({ type: "setSendToGeminiApp", enabled: false });
+        } else {
+          if (appChecking) return;
+          appChecking = true;
+          pendingAppSend = null;
+          for (const p of panes.values()) updateAppSendZone(p);
+          pendingActions.push({ type: "requestAppSendToggle" });
+        }
+      });
+
       splitBar.appendChild(dictZone);
       splitBar.appendChild(thinkZone);
+      splitBar.appendChild(appSendZone);
 
       composer.parentElement.insertBefore(dictWin, composer);
       composer.parentElement.insertBefore(thinkWin, composer);
@@ -686,7 +1280,10 @@ function buildComposerInjectedJs() {
       pane.btnOrig = btnOrig;
       pane.btnJa = btnJa;
       pane.btnCopy = btnCopy;
+      pane.appSendZone = appSendZone;
+      pane.appSendHandle = appSendHandle;
       pane.splitBar = splitBar;
+      updateAppSendZone(pane);
     }
   }
 
@@ -924,9 +1521,45 @@ function buildComposerInjectedJs() {
   }
 
   window.__antiHelperSync = (payload) => {
+    if (payload && typeof payload.appSendAlertSeq === "number" && payload.appSendAlertSeq > lastAlertSeq) {
+      lastAlertSeq = payload.appSendAlertSeq;
+      appChecking = false;
+      pendingSendBeforeDialog = null;
+      triggerAppRedBlink();
+    }
+    if (payload && payload.cfg && payload.cfg.sendToGeminiApp === true) {
+      appChecking = false;
+    }
+    if (payload && typeof payload.appCheckOkSeq === "number" && payload.appCheckOkSeq > lastCheckOkSeq) {
+      lastCheckOkSeq = payload.appCheckOkSeq;
+      if (pendingSendBeforeDialog) {
+        const req = pendingSendBeforeDialog;
+        pendingSendBeforeDialog = null;
+        showForAppDialog((includeForApp, forAppSelection) => {
+          appContextAttached = true;
+          for (const p of panes.values()) updateAppSendZone(p);
+          if (req.inp && req.inp.isConnected) clearComposerInput(req.inp);
+          pendingActions.push({
+            type: "sendToGeminiApp",
+            text: req.outText,
+            includeForApp: Boolean(includeForApp),
+            forAppSelection: forAppSelection || null,
+          });
+        });
+      }
+    }
     if (payload && payload.cfg) {
       const delimChanged = payload.cfg.delimiter !== cfg.delimiter;
       cfg = Object.assign({}, cfg, payload.cfg);
+      if (appBlinkTimer) {
+        cfg.sendToGeminiApp = false;
+      } else if (pendingAppSend) {
+        if (Boolean(payload.cfg.sendToGeminiApp) === pendingAppSend.value || Date.now() >= pendingAppSend.until) {
+          pendingAppSend = null;
+        } else {
+          cfg.sendToGeminiApp = pendingAppSend.value;
+        }
+      }
       if (delimChanged) rebuildMaskCompiled();
     }
     if (payload && Array.isArray(payload.guardWords)) {
@@ -938,6 +1571,9 @@ function buildComposerInjectedJs() {
     }
     if (payload && Array.isArray(payload.thinking)) {
       thinkingHistory = payload.thinking;
+    }
+    if (payload && payload.globalContext && typeof payload.globalContext === "object") {
+      globalContext = payload.globalContext;
     }
     if (payload && typeof payload.trRev === "number") {
       thinkingRev = payload.trRev;
@@ -979,6 +1615,7 @@ function buildComposerInjectedJs() {
         }
         updatePaneUI(pane);
       }
+      updateAppSendZone(pane);
       if (pane.barMode !== "none") {
         updateSplitBarPanels(pane, false);
       }

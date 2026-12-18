@@ -8,6 +8,9 @@ const { fileURLToPath } = require("url");
 const vscode = require("vscode");
 const { fetchTargets, evaluateOnTarget } = require("./cdpClient");
 const { buildComposerInjectedJs } = require("./injectedScript");
+const { checkGeminiAppRunning, listGlobalContextItems, generateForAppMd, sendToGeminiApp } = require("./geminiAppSender");
+const { McpBridgeManager } = require("./mcpBridge");
+let activeMcpBridge = null;
 const { buildFloatingHostJs } = require("./floatingHostScript");
 const { buildPanelHtml } = require("./panelHtml");
 const { SoundPlayer } = require("./soundPlayer");
@@ -174,6 +177,7 @@ function readSettings() {
     sendKey: String(c.get("sendKey", "Ctrl+Enter")),
     delimiter: String(c.get("delimiter", "_")),
     guardInput: Boolean(c.get("guardInput", true)),
+    sendToGeminiApp: Boolean(c.get("sendToGeminiApp", false)),
     guardOutput: Boolean(c.get("guardOutput", true)),
     useBuiltinWords: Boolean(c.get("useBuiltinWords", true)),
     keepAliveMessage: String(c.get("keepAliveMessage", "Reply OK")),
@@ -199,6 +203,27 @@ function activate(context) {
   let quotaClient = null;
   let cdpConnected = false;
   let lastActiveConvId = null;
+  let appSendAlertSeq = 0;
+  const mcpBridge = new McpBridgeManager();
+  activeMcpBridge = mcpBridge;
+  let appCheckOkSeq = 0;
+  let cachedGlobalContext = null;
+  let cachedGlobalContextAt = 0;
+  let cachedGlobalContextWs = "";
+  function getGlobalContextCached(wsRoot) {
+    const now = Date.now();
+    const key = wsRoot || "";
+    if (!cachedGlobalContext || cachedGlobalContextWs !== key || now - cachedGlobalContextAt > 3000) {
+      cachedGlobalContext = listGlobalContextItems(wsRoot);
+      cachedGlobalContextWs = key;
+      cachedGlobalContextAt = now;
+    }
+    return cachedGlobalContext;
+  }
+  vscode.workspace
+    .getConfiguration("antiHelper")
+    .update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global)
+    .then(null, () => {});
   let polling = false;
   let pollTimer = null;
 
@@ -503,6 +528,7 @@ function activate(context) {
       let anyMounted = false;
       let anyWarnSound = false;
       const allActions = [];
+      let mountedTargetUrls = [];
       let tr = { changed: false, path: null };
 
       try {
@@ -522,10 +548,13 @@ function activate(context) {
           thinking: curThinking,
           trRev: translator.rev,
           convId: watcher.convId || lastActiveConvId || "",
+          appSendAlertSeq,
+          appCheckOkSeq,
+          globalContext: getGlobalContextCached(wsRoot),
         });
 
         let detectedConvId = null;
-        const mountedTargetUrls = [];
+        mountedTargetUrls = [];
         for (const tgt of ownTargets) {
           if (!tgt || !tgt.webSocketDebuggerUrl) continue;
           if (!["page", "iframe", "webview"].includes(tgt.type)) continue;
@@ -620,6 +649,66 @@ function activate(context) {
         } else if (act.type === "setSound") {
           const c = vscode.workspace.getConfiguration("antiHelper");
           await c.update("soundEnabled", Boolean(act.enabled), vscode.ConfigurationTarget.Global);
+        } else if (act.type === "requestAppSendToggle") {
+          const c = vscode.workspace.getConfiguration("antiHelper");
+          const running = await checkGeminiAppRunning();
+          if (running) {
+            await c.update("sendToGeminiApp", true, vscode.ConfigurationTarget.Global);
+          } else {
+            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            mcpBridge.stopAll();
+            appSendAlertSeq += 1;
+          }
+          const quickPayload = JSON.stringify({
+            cfg: Object.assign({}, s, { sendToGeminiApp: Boolean(running) }),
+            appSendAlertSeq,
+            appCheckOkSeq,
+          });
+          for (const wsUrl of mountedTargetUrls) {
+            try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
+          }
+        } else if (act.type === "checkGeminiAppForSend") {
+          const c = vscode.workspace.getConfiguration("antiHelper");
+          const running = await checkGeminiAppRunning();
+          if (running) {
+            appCheckOkSeq += 1;
+          } else {
+            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            mcpBridge.stopAll();
+            appSendAlertSeq += 1;
+          }
+          const quickPayload = JSON.stringify({
+            cfg: Object.assign({}, s, { sendToGeminiApp: Boolean(running) }),
+            appSendAlertSeq,
+            appCheckOkSeq,
+          });
+          for (const wsUrl of mountedTargetUrls) {
+            try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
+          }
+        } else if (act.type === "setSendToGeminiApp") {
+          const c = vscode.workspace.getConfiguration("antiHelper");
+          await c.update("sendToGeminiApp", Boolean(act.enabled), vscode.ConfigurationTarget.Global);
+          if (act.resetBridge) mcpBridge.stopAll();
+        } else if (act.type === "sendToGeminiApp" && typeof act.text === "string") {
+          let finalText = act.text;
+          if (act.includeForApp) {
+            try {
+              const forAppPath = generateForAppMd(wsRoot, act.forAppSelection || null);
+              mcpBridge.startFromSelectedFile(path.dirname(forAppPath));
+              const safePath = forAppPath.includes(" ") ? `"${forAppPath}"` : forAppPath;
+              const prefix = s.lang === "ja"
+                ? `${safePath} を参照してください。\n\n`
+                : `Please refer to ${safePath}.\n\n`;
+              finalText = prefix + finalText;
+            } catch (_) {}
+          }
+          sendToGeminiApp(finalText).catch(async () => {
+            try { await vscode.env.clipboard.writeText(act.text); } catch (_) {}
+            const c = vscode.workspace.getConfiguration("antiHelper");
+            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            mcpBridge.stopAll();
+            appSendAlertSeq += 1;
+          });
         }
       }
 
@@ -677,6 +766,8 @@ function activate(context) {
   });
 }
 
-function deactivate() {}
+function deactivate() {
+  try { if (activeMcpBridge) activeMcpBridge.stopAll(); } catch (_) {}
+}
 
 module.exports = { activate, deactivate, selectOwnWindowTargets };

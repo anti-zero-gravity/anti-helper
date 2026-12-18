@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-An all-in-one utility extension for Antigravity IDE (v1.0.4).
+An all-in-one utility extension for Antigravity IDE (v1.0.5).
 
 ![Anti Helper Panel Overview](./clip.png)
 
@@ -20,15 +20,20 @@ An all-in-one utility extension for Antigravity IDE (v1.0.4).
   - Cache tokens are always plotted at `1/20` scale, with toggles for `Interval` (real-time axis plotting one bar per API response with drag scrolling, vs. per-turn totals in normal mode) and `Tokens` / `Cost` (output `×5`).
   - Overflow values wrap from the bottom using a two-stage centered highlight line (40% → 80%).
   - Alternating shaded bands with duration labels for cache-warm intervals (starting a new interval whenever a response's cache read drops to `0` or below half of the previous call), and AI model names on bottom-tick hover.
-  - Hovering a bar shows a popup with timestamp, token breakdown, and the user prompt text (clicking opens the full prompt viewer).
+  - Hovering a bar shows a popup with timestamp, token breakdown, and the user prompt text (clicking opens the full prompt viewer). If there are attached images or files, you can open them directly in the default viewer.
 - **Real-Time Quota Fetching**:
   - Automatically fetches Gemini / Claude Weekly and 5h remaining quotas via local RPC from the Antigravity backend process (`agy` / `language_server`).
 - **Chat Composer Slim Split Bar**:
-  - Left 15%: instant view, add, and delete for `.agents/anti-helper/words.json` (with a quick open-file icon).
-  - Right 85%: 3-level display of agent internal reasoning (`thinking`). In Japanese UI mode, thinking logs are automatically translated using a free translation API (the translation cache is stored in the same `brain` folder as the chat log, so deleting a conversation normally removes the cache along with the folder; translation may be skipped or delayed if the free API's usage or rate limit is reached).
+  - Left 15%: instant view, add, and delete for `.agents/anti-helper/words.json` (masked-word list, with a quick open-file icon).
+  - Center 70%: 3-level display of agent internal reasoning (`thinking`). In Japanese UI mode, thinking logs are automatically translated using a free translation API (the translation cache is stored alongside your chat history so deleting a conversation removes it automatically; translation may be skipped or delayed if the free API's rate limit is reached).
+  - Right 15%: **Gemini Desktop App Send Toggle**. When lit orange, messages are sent to the running Gemini Desktop App instead of the IDE with Input Guard applied (dragged file references are passed through as-is).
+    - On the first send, a **Send Initial Context** dialog lets you choose which settings to include (**Ctrl+Click** to reset, resend updated settings, or fully disconnect):
+      1. **MCP**: runs selected MCP servers through a persistent IDE bridge for fast calls without approval prompts (heavy calls over `10s` switch to async automatically).
+      2. **Workspace Local Settings** (shared by reference): workspace skills and rules.
+      3. **Global Settings** (copied by content): IDE-wide global skills and rules.
+         - **Global Skill Tip**: Without extra instructions, the IDE creates global skills and their scripts inside its own hidden settings folder, which Gemini App cannot read. To share them with Gemini App, place only the script files inside a connected folder and call them from the skill (you can ask Antigravity IDE to migrate existing skills and add a rule for future ones). For tools that read internal IDE logs or need external network access without prompts, wrap them as an **MCP server** so they run smoothly through the persistent bridge.
 - **Auto-Mask on Send (Input Guard), Output Hook Management & Cache Keepalive Timer**:
-  - Workspace management files are consolidated under `.agents/anti-helper/` (synced with `.agents/hooks.json`).
-  - **Input Guard** automatically inserts delimiters into registered terms before sending chat messages, while **Output Guard** (`PreToolUse` hook) strips delimiters **in memory** before writing clean text directly to disk rather than rewriting files afterward.
+  - **Input Guard** automatically inserts delimiters into registered terms before sending chat messages, while **Output Guard** strips delimiters **in memory** before writing clean text directly to disk rather than rewriting files afterward.
   - **Cache Keepalive Timer**: Defaults to `280` seconds (accepts up to 4 digits) to beat the ~5-minute inactivity disconnect during peak server hours. When the timer expires with no user input, it automatically sends `"Reply OK"` and resets to `0s` to keep your prompt cache warm even while unattended (includes toggles for in-composer timer display and tick-tock audio alerts near expiry).
   - Top bar controls also provide delimiter selection, one-click debug-port launch shortcut copy, send-key switching (`Ctrl+Enter` / `Enter`), and `JA / EN` toggle (zero-quota internal thinking translation via free API).
 
@@ -100,6 +105,8 @@ Both modes use a logarithmic Y-axis (`2k`–`100k`). For readability, cache read
 
 To use features integrated with the chat composer (keepalive timer, Input Guard, slim split bar, and floating panel), launch the IDE with `--remote-debugging-port=9222`. You can copy the launch shortcut string with one click from the panel opened via `❓` in the status bar.
 
+The **Gemini Desktop App Send** feature requires no extra ports or launch flags on the Gemini Desktop App—simply keep the app running (works in both Japanese and English environments).
+
 ---
 
 ## Build Instructions
@@ -110,13 +117,10 @@ npx @vscode/vsce package
 
 ---
 
-## Workspace Files & Hooks
+## Settings & Managed Files
 
-Useful in creative writing, translation, or research workflows when you want to avoid transmitting specific terms verbatim or mask sensitive project terms.
-
-- `.agents/anti-helper/words.json`: Target term list for delimiter masking (appending terms immediately applies to both Input Guard and hooks).
-- `.agents/anti-helper/anti_helper.config.json`: Delimiter configuration (`{ "delimiter": "_" }`; inserted between characters for 2+ char terms as `a_b_c`, and wrapped on both sides for 1-char terms as `_x_`).
-- `.agents/hooks.json` / `.agents/anti-helper/restore.js`: Transparently handles delimiter masking on `read_file` (`PostToolUse`) and unmasking on `write_file` / `edit_file` (`PreToolUse`), so no manual delimiter conversion is required.
+- **`.agents/anti-helper/words.json`**: Target masked-word list (editing it directly immediately applies to both Input Guard and Output Guard).
+- All other configuration files (delimiters, input/output hooks, and Gemini App / MCP timeout settings) are generated and managed automatically inside your workspace—no manual path management is required. Whenever you want to inspect or customize them directly, simply ask Antigravity IDE.
 
 ---
 
