@@ -163,29 +163,65 @@ function extractActiveConvId(ownTargets) {
   return null;
 }
 
-function readSettings() {
-  const c = vscode.workspace.getConfiguration("antiHelper");
-  const langPref = c.get("language", "auto");
-  const lang = langPref === "auto" ? (vscode.env.language.startsWith("ja") ? "ja" : "en") : langPref;
-  return {
-    lang,
-    port: Number(c.get("port", 9222)) || 9222,
-    timerSeconds: Math.max(30, Number(c.get("timerSeconds", 280)) || 280),
-    showTimer: Boolean(c.get("showTimer", false)),
-    soundEnabled: Boolean(c.get("soundEnabled", true)),
-    volume: Number(c.get("volume", 100)) || 100,
-    sendKey: String(c.get("sendKey", "Ctrl+Enter")),
-    delimiter: String(c.get("delimiter", "_")),
-    guardInput: Boolean(c.get("guardInput", true)),
-    sendToGeminiApp: Boolean(c.get("sendToGeminiApp", false)),
-    guardOutput: Boolean(c.get("guardOutput", true)),
-    useBuiltinWords: Boolean(c.get("useBuiltinWords", true)),
-    keepAliveMessage: String(c.get("keepAliveMessage", "Reply OK")),
-    maxAutoSend: Number(c.get("maxAutoSend", 100)) || 100,
-  };
-}
+const WS_CONFIG_STATE_KEY = "antiHelper.wsConfig";
+const WS_SETTING_KEYS = new Set([
+  "language",
+  "timerSeconds",
+  "showTimer",
+  "soundEnabled",
+  "volume",
+  "sendKey",
+  "delimiter",
+  "guardInput",
+  "guardOutput",
+  "useBuiltinWords",
+  "keepAliveMessage",
+  "maxAutoSend",
+]);
 
 function activate(context) {
+  let sendToGeminiAppState = false;
+  function getWsConfigMap() {
+    const raw = context.workspaceState.get(WS_CONFIG_STATE_KEY);
+    return raw && typeof raw === "object" ? raw : {};
+  }
+  async function saveSettingValue(key, value) {
+    if (key === "sendToGeminiApp") {
+      sendToGeminiAppState = Boolean(value);
+      return;
+    }
+    if (getWorkspaceRoot() && WS_SETTING_KEYS.has(key)) {
+      const next = Object.assign({}, getWsConfigMap(), { [key]: value });
+      await context.workspaceState.update(WS_CONFIG_STATE_KEY, next);
+      return;
+    }
+    const c = vscode.workspace.getConfiguration("antiHelper");
+    await c.update(key, value, vscode.ConfigurationTarget.Global);
+  }
+  function readSettings() {
+    const c = vscode.workspace.getConfiguration("antiHelper");
+    const wsMap = getWorkspaceRoot() ? getWsConfigMap() : {};
+    const getVal = (key, fallback) =>
+      Object.prototype.hasOwnProperty.call(wsMap, key) ? wsMap[key] : c.get(key, fallback);
+    const langPref = getVal("language", "auto");
+    const lang = langPref === "auto" ? (vscode.env.language.startsWith("ja") ? "ja" : "en") : langPref;
+    return {
+      lang,
+      port: Number(c.get("port", 9222)) || 9222,
+      timerSeconds: Math.max(30, Number(getVal("timerSeconds", 280)) || 280),
+      showTimer: Boolean(getVal("showTimer", false)),
+      soundEnabled: Boolean(getVal("soundEnabled", true)),
+      volume: Number(getVal("volume", 100)) || 100,
+      sendKey: String(getVal("sendKey", "Ctrl+Enter")),
+      delimiter: String(getVal("delimiter", "_")),
+      guardInput: Boolean(getVal("guardInput", true)),
+      sendToGeminiApp: Boolean(sendToGeminiAppState),
+      guardOutput: Boolean(getVal("guardOutput", true)),
+      useBuiltinWords: Boolean(getVal("useBuiltinWords", true)),
+      keepAliveMessage: String(getVal("keepAliveMessage", "Reply OK")),
+      maxAutoSend: Number(getVal("maxAutoSend", 100)) || 100,
+    };
+  }
   const watcher = new TranscriptWatcher();
   const translator = new ThinkingTranslator();
   const soundPlayer = new SoundPlayer();
@@ -220,10 +256,7 @@ function activate(context) {
     }
     return cachedGlobalContext;
   }
-  vscode.workspace
-    .getConfiguration("antiHelper")
-    .update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global)
-    .then(null, () => {});
+  sendToGeminiAppState = false;
   let polling = false;
   let pollTimer = null;
 
@@ -299,8 +332,7 @@ function activate(context) {
     } else if (msg.type === "refreshUsage") {
       if (quotaClient) quotaClient.triggerRefresh(0, 4000);
     } else if (msg.type === "updateConfig" && typeof msg.key === "string") {
-      const c = vscode.workspace.getConfiguration("antiHelper");
-      await c.update(msg.key, msg.value, vscode.ConfigurationTarget.Global);
+      await saveSettingValue(msg.key, msg.value);
       const wsRoot = getWorkspaceRoot();
       if (msg.key === "delimiter") writeDelimiterConfig(wsRoot, msg.value, false);
       if (msg.key === "guardOutput") {
@@ -647,15 +679,13 @@ function activate(context) {
           cachedUsage = Object.assign({}, cachedUsage || {}, act.usage);
           await context.globalState.update("antiHelper.usage", cachedUsage);
         } else if (act.type === "setSound") {
-          const c = vscode.workspace.getConfiguration("antiHelper");
-          await c.update("soundEnabled", Boolean(act.enabled), vscode.ConfigurationTarget.Global);
+          await saveSettingValue("soundEnabled", Boolean(act.enabled));
         } else if (act.type === "requestAppSendToggle") {
-          const c = vscode.workspace.getConfiguration("antiHelper");
           const running = await checkGeminiAppRunning();
           if (running) {
-            await c.update("sendToGeminiApp", true, vscode.ConfigurationTarget.Global);
+            sendToGeminiAppState = true;
           } else {
-            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            sendToGeminiAppState = false;
             mcpBridge.stopAll();
             appSendAlertSeq += 1;
           }
@@ -668,12 +698,11 @@ function activate(context) {
             try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
           }
         } else if (act.type === "checkGeminiAppForSend") {
-          const c = vscode.workspace.getConfiguration("antiHelper");
           const running = await checkGeminiAppRunning();
           if (running) {
             appCheckOkSeq += 1;
           } else {
-            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            sendToGeminiAppState = false;
             mcpBridge.stopAll();
             appSendAlertSeq += 1;
           }
@@ -686,8 +715,7 @@ function activate(context) {
             try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
           }
         } else if (act.type === "setSendToGeminiApp") {
-          const c = vscode.workspace.getConfiguration("antiHelper");
-          await c.update("sendToGeminiApp", Boolean(act.enabled), vscode.ConfigurationTarget.Global);
+          sendToGeminiAppState = Boolean(act.enabled);
           if (act.resetBridge) mcpBridge.stopAll();
         } else if (act.type === "sendToGeminiApp" && typeof act.text === "string") {
           let finalText = act.text;
@@ -704,8 +732,7 @@ function activate(context) {
           }
           sendToGeminiApp(finalText).catch(async () => {
             try { await vscode.env.clipboard.writeText(act.text); } catch (_) {}
-            const c = vscode.workspace.getConfiguration("antiHelper");
-            await c.update("sendToGeminiApp", false, vscode.ConfigurationTarget.Global);
+            sendToGeminiAppState = false;
             mcpBridge.stopAll();
             appSendAlertSeq += 1;
           });

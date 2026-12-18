@@ -197,7 +197,7 @@ function listGlobalContextItems(wsRoot = "") {
   const globalRules = listGlobalRuleFiles(homeDir);
   const workspaceSkills = listWorkspaceSkills(wsRoot);
   const workspaceRules = listWorkspaceRuleFiles(wsRoot);
-  return { mcps, skills, globalRules, hasGlobalGeminiMd, workspaceSkills, workspaceRules };
+  return { wsRoot: wsRoot ? String(wsRoot).trim() : "", mcps, skills, globalRules, hasGlobalGeminiMd, workspaceSkills, workspaceRules };
 }
 
 function generateForAppMd(wsRoot, selection = null) {

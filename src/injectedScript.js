@@ -2,7 +2,7 @@
 
 function buildComposerInjectedJs() {
   return `(() => {
-  const SCRIPT_VER = 129;
+  const SCRIPT_VER = 131;
   if (window.__antiHelperVer === SCRIPT_VER) return "already_mounted";
   if (window.__antiHelperTimer) {
     clearInterval(window.__antiHelperTimer);
@@ -415,7 +415,11 @@ function buildComposerInjectedJs() {
     head.appendChild(title);
     head.appendChild(btnX);
 
-    const SEL_KEY = "ah_for_app_selection";
+    let rawWsKey = String((globalContext && globalContext.wsRoot) || "").trim().toLowerCase().split(String.fromCharCode(92)).join("/");
+    while (rawWsKey.endsWith("/")) rawWsKey = rawWsKey.slice(0, -1);
+    const isInDotGemini = rawWsKey.includes("/.gemini/") || rawWsKey.endsWith("/.gemini");
+    const wsStorageSuffix = rawWsKey ? (":" + rawWsKey) : "";
+    const SEL_KEY = "ah_for_app_selection" + wsStorageSuffix;
     let savedSel = { globalGemini: false, mcps: {}, skills: {}, globalRules: {}, wsSkills: {}, wsRules: {} };
     try {
       const rawSel = JSON.parse(localStorage.getItem(SEL_KEY) || "null");
@@ -451,7 +455,7 @@ function buildComposerInjectedJs() {
     const wsRuleItems = rawWsRules.map((item) =>
       typeof item === "string" ? { label: item, path: item } : { label: String(item && item.label ? item.label : ""), path: String(item && item.path ? item.path : "") }
     ).filter((item) => item.label);
-    const listMaxH = Math.max(120, window.innerHeight - 170);
+    const listMaxH = Math.max(120, window.innerHeight - (isInDotGemini ? 210 : 170));
     const listBox = document.createElement("div");
     listBox.style.cssText = "padding:8px 10px;border:1px solid rgba(148,163,184,0.35);border-radius:7px;background:rgba(248,250,252,0.9);max-height:" + listMaxH + "px;overflow-y:auto;";
 
@@ -644,6 +648,22 @@ function buildComposerInjectedJs() {
     p2.appendChild(p2Line2);
     body.appendChild(p2);
 
+    if (isInDotGemini) {
+      const warn = document.createElement("div");
+      warn.style.cssText = "margin-top:6px;font-size:11px;line-height:1.4;font-weight:700;color:#dc2626;";
+      const w1 = document.createElement("div");
+      w1.textContent = isEn
+        ? "This workspace is inside .gemini"
+        : "このワークスペースは .gemini 内です";
+      const w2 = document.createElement("div");
+      w2.textContent = isEn
+        ? "Gemini App cannot see it or access its files"
+        : "Geminiアプリからは見えません。ファイル操作もできません";
+      warn.appendChild(w1);
+      warn.appendChild(w2);
+      body.appendChild(warn);
+    }
+
     const foot = document.createElement("div");
     foot.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid rgba(148,163,184,0.25);background:rgba(248,250,252,0.85);flex-shrink:0;";
     const footNote = document.createElement("div");
@@ -680,13 +700,13 @@ function buildComposerInjectedJs() {
 
     const itemRows = Math.max(1, mcpItems.length) + Math.max(1, wsSkillItems.length + wsRuleItems.length) + Math.max(1, skillNames.length + globalRuleItems.length) + 1;
     const estListH = Math.min(listMaxH, 84 + itemRows * 22);
-    const estDlgH = 165 + estListH;
+    const estDlgH = (isInDotGemini ? 205 : 165) + estListH;
     const dlgW = dlg.offsetWidth || 450;
     const dlgH = Math.min(window.innerHeight - 16, Math.max(dlg.offsetHeight || 0, estDlgH));
     const maxLeft = Math.max(8, window.innerWidth - dlgW - 8);
     const maxTop = Math.max(8, window.innerHeight - dlgH - 8);
 
-    const POS_KEY = "ah_for_app_dlg_pos";
+    const POS_KEY = "ah_for_app_dlg_pos" + wsStorageSuffix;
     let left = Math.min(maxLeft, Math.max(8, Math.floor((window.innerWidth - dlgW) / 2)));
     let top = 8;
     try {
@@ -728,7 +748,7 @@ function buildComposerInjectedJs() {
       window.addEventListener("mouseup", onUp);
     });
 
-    const LAST_BTN_KEY = "ah_for_app_last_btn";
+    const LAST_BTN_KEY = "ah_for_app_last_btn" + wsStorageSuffix;
     const close = (choice) => {
       persistSelection();
       if (choice === true || choice === false) {
