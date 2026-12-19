@@ -593,7 +593,7 @@ function activate(context) {
           try {
             const hasChatPane = await evaluateOnTarget(
               tgt.webSocketDebuggerUrl,
-              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"], [data-quotable-pane-cascade-id], [data-chat-drop-id]\'))',
+              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"], [aria-label="Side question message"][data-lexical-editor="true"], [data-quotable-pane-cascade-id], [data-chat-drop-id]\'))',
               1200
             );
             if (!hasChatPane) continue;
@@ -678,6 +678,13 @@ function activate(context) {
         else if (act.type === "usageUpdate" && act.usage && typeof act.usage === "object") {
           cachedUsage = Object.assign({}, cachedUsage || {}, act.usage);
           await context.globalState.update("antiHelper.usage", cachedUsage);
+        } else if (act.type === "quotaRefreshNow") {
+          if (quotaClient) {
+            quotaClient.cancelAfterSend();
+            quotaClient.triggerRefresh(0, 3000);
+          }
+        } else if (act.type === "quotaRefreshAfterSend") {
+          if (quotaClient) quotaClient.scheduleAfterSend([20000, 60000]);
         } else if (act.type === "setSound") {
           await saveSettingValue("soundEnabled", Boolean(act.enabled));
         } else if (act.type === "requestAppSendToggle") {
@@ -747,7 +754,6 @@ function activate(context) {
 
       const connChanged = anyMounted !== cdpConnected;
       cdpConnected = anyMounted;
-      if (tr.changed && quotaClient) quotaClient.triggerRefresh(1500, 6000);
       if (connChanged) updateStatusBar();
       if (panel && (connChanged || tr.changed)) pushPanelState();
     } finally {
@@ -777,7 +783,7 @@ function activate(context) {
     context.globalState.update("antiHelper.usage", cachedUsage);
     if (panel) pushPanelState();
   }, getWorkspaceRoot);
-  quotaClient.start(30000);
+  quotaClient.start(0);
 
   pollTimer = setInterval(() => { tick(); }, 1000);
   tick();

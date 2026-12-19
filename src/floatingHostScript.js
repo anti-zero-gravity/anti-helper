@@ -2,7 +2,7 @@
 
 function buildFloatingHostJs() {
   return `(() => {
-  const HOST_VER = 22;
+  const HOST_VER = 47;
   if (Number(window.__antiHelperFloatVer || 0) >= HOST_VER) return "already_mounted";
   window.__antiHelperFloatVer = HOST_VER;
 
@@ -12,6 +12,9 @@ function buildFloatingHostJs() {
   if (prevHost) prevHost.remove();
   const prevUsageHover = document.getElementById("anti-helper-usage-hover");
   if (prevUsageHover) prevUsageHover.remove();
+  const prevColorPicker = document.getElementById("anti-helper-color-picker");
+  if (prevColorPicker) prevColorPicker.remove();
+  document.querySelectorAll(".ah-sb-usage-wrap").forEach(el => el.remove());
 
   window.__antiHelperFloatActions = [];
   let host = null;
@@ -114,7 +117,9 @@ function buildFloatingHostJs() {
   function showTip(text, e, promptText, toolItems, toolsText) {
     const tip = ui.floatTip;
     while (tip.firstChild) tip.removeChild(tip.firstChild);
-    tip.appendChild(el("div", "tip-head", text));
+    String(text || "").split(String.fromCharCode(10)).forEach((line) => {
+      tip.appendChild(el("div", "tip-head", line));
+    });
     if (Array.isArray(toolItems) && toolItems.length > 0) {
       const tl = el("div", "tip-tools");
       tl.appendChild(document.createTextNode("← "));
@@ -184,16 +189,22 @@ function buildFloatingHostJs() {
     host.style.cssText =
       "display:none;position:fixed;bottom:26px;right:12px;" +
       "width:min(980px,calc(100vw - 24px));max-height:calc(100vh - 48px);" +
-      "z-index:99999;border:1px solid rgba(148,163,184,0.55);border-radius:10px;" +
-      "box-shadow:0 12px 32px rgba(0,0,0,0.28);background:#ffffff;overflow:hidden;outline:none;";
+      "z-index:99999;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.55));border-radius:10px;" +
+      "box-shadow:0 12px 32px var(--vscode-widget-shadow,rgba(0,0,0,0.28));background:var(--vscode-editor-background,#ffffff);overflow:hidden;outline:none;";
     root = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");
     style.textContent = \`
       :host {
-        --bg: #ffffff; --fg: #1e293b; --muted: #64748b; --card: #f8fafc;
-        --border: rgba(148, 163, 184, 0.38); --primary: #2563eb; --primary-fg: #ffffff;
-        --input-bg: #ffffff;
+        --bg: var(--vscode-editor-background, #ffffff);
+        --fg: var(--vscode-editor-foreground, var(--vscode-foreground, #1e293b));
+        --muted: var(--vscode-descriptionForeground, #64748b);
+        --card: var(--vscode-sideBar-background, var(--vscode-editorWidget-background, #f8fafc));
+        --border: var(--vscode-widget-border, var(--vscode-panel-border, rgba(148, 163, 184, 0.38)));
+        --primary: var(--vscode-button-background, #2563eb);
+        --primary-fg: var(--vscode-button-foreground, #ffffff);
+        --input-bg: var(--vscode-input-background, var(--vscode-editor-background, #ffffff));
+        --hover-bg: var(--vscode-list-hoverBackground, rgba(148, 163, 184, 0.22));
         font-family: "Segoe UI", system-ui, sans-serif; font-size: 12px; color: var(--fg);
       }
       * { box-sizing: border-box; }
@@ -202,27 +213,25 @@ function buildFloatingHostJs() {
       .muted { color: var(--muted); }
       main { padding: 4px 10px 4px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
       .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-      .card-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); flex-wrap: wrap; min-height: 22px; }
-      .header-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-      .title { font-weight: 600; font-size: 11px; }
-      .legend { display: inline-flex; align-items: center; gap: 7px; font-size: 10px; }
+      .card-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); min-height: 22px; }
+      .header-left { min-width: 0; }
+      .legend { display: inline-flex; align-items: center; justify-content: center; justify-self: center; gap: 10px; font-size: 10px; white-space: nowrap; }
       .legend-item { display: inline-flex; align-items: center; gap: 3px; }
       .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
-      .swatch-split { width: 13px; height: 9px; border-radius: 2px; display: inline-block; border: 1px solid var(--border); background: linear-gradient(90deg, rgb(245, 240, 240) 50%, rgb(240, 240, 245) 50%); }
-      .btn-group-right { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+      .btn-group-right { display: inline-flex; align-items: center; gap: 5px; justify-self: end; }
       .btn { padding: 1px 6px; font-size: 10px; line-height: 1.25; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; white-space: nowrap; }
       .btn.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
       .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--bg); }
       .seg .btn { border: none; border-radius: 0; }
-      .chart-wrap { display: flex; align-items: stretch; padding: 0 10px 2px 4px; background: #ffffff; }
+      .chart-wrap { display: flex; align-items: stretch; padding: 0 10px 2px 4px; background: var(--bg); }
       .y-axis { position: relative; flex-shrink: 0; width: 38px; height: 160px; border-right: 1px solid var(--border); font-size: 9.5px; color: var(--muted); user-select: none; }
       .chart-scroll { flex: 1; min-width: 0; overflow-x: auto; cursor: grab; user-select: none; scrollbar-width: none; }
       .chart-scroll::-webkit-scrollbar { display: none; }
       .chart-stage { position: relative; display: flex; align-items: flex-end; gap: 0; min-width: 100%; width: max-content; height: 160px; border-bottom: 1px solid var(--border); }
-      .chart-labels { display: flex; align-items: center; gap: 0; min-width: 100%; width: max-content; padding-top: 0; font-size: 8.5px; color: var(--muted); }
+      .chart-labels { position: relative; display: flex; align-items: flex-start; gap: 0; min-width: 100%; width: max-content; height: 10px; padding-top: 0; font-size: 8.5px; color: var(--muted); }
       .spacer { flex: 1; min-width: 0; }
       .band { position: relative; flex-shrink: 0; display: flex; align-items: flex-end; height: 160px; }
-      .band-dur { position: absolute; top: 1px; left: 0; right: 0; z-index: 8; color: #111827; font-size: 9px; line-height: 1; white-space: nowrap; text-align: center; pointer-events: none; }
+      .band-dur { position: absolute; top: 1px; left: 0; right: 0; z-index: 8; color: var(--fg); font-size: 9px; line-height: 1; white-space: nowrap; text-align: center; pointer-events: none; }
       .bar-col { position: relative; flex-shrink: 0; width: 8px; height: 148px; cursor: pointer; }
       .bar-col:hover { outline: 1px solid rgba(100, 116, 139, 0.5); }
       .bar-fill { position: absolute; bottom: 0; left: 0; right: 0; }
@@ -237,11 +246,6 @@ function buildFloatingHostJs() {
       .set-grp label { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; }
       .set-sep { width: 1px; height: 12px; background: var(--border); flex-shrink: 0; }
       select, input[type="number"], input[type="text"] { background: var(--input-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 0px 4px; height: 18px; font-size: 10.5px; outline: none; }
-      .usage-row { display: flex; align-items: center; gap: 6px; padding: 0 2px; }
-      .usage-bar { position: relative; height: 11px; border-radius: 3px; background: #d1d5db; overflow: hidden; }
-      .usage-seg { position: absolute; top: 0; bottom: 0; }
-      .usage-5h-line { position: absolute; left: 0; top: 50%; height: 40%; min-height: 4px; transform: translateY(-50%); z-index: 2; pointer-events: none; }
-      .usage-lbl { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 8.5px; line-height: 1; color: #ffffff; text-shadow: 0 0 2px rgba(0, 0, 0, 0.75); font-weight: 600; pointer-events: none; z-index: 3; opacity: 0.92; }
       .prompt-viewer { display: none; border-top: 1px solid var(--border); background: var(--bg); padding: 6px 10px; }
       .prompt-viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
       .prompt-viewer-body { max-height: 140px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; user-select: text; }
@@ -253,15 +257,15 @@ function buildFloatingHostJs() {
       .lang-btn { border: none; background: transparent; color: var(--fg); padding: 1px 7px; font-size: 10px; line-height: 1.25; cursor: pointer; }
       .lang-btn.active { background: var(--primary); color: var(--primary-fg); }
       .spacebar-close { flex: 1; height: 14px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-      .spacebar-close:hover { background: #e2e8f0; }
-      .spacebar-pill { width: 42px; height: 3px; border-radius: 999px; background: #64748b; opacity: 0.65; pointer-events: none; }
+      .spacebar-close:hover { background: var(--hover-bg); }
+      .spacebar-pill { width: 42px; height: 3px; border-radius: 999px; background: var(--muted); opacity: 0.65; pointer-events: none; }
       .brand-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-weight: 600; font-size: 11px; flex-shrink: 0; }
       .badge { font-size: 10.5px; font-weight: 500; color: var(--muted); }
       .float-tip { display: none; position: fixed; z-index: 100000; pointer-events: none; padding: 5px 8px; border-radius: 6px; background: var(--card); border: 1px solid var(--border); color: var(--fg); box-shadow: 0 4px 12px rgba(0,0,0,0.18); transform: translate(-50%, -100%); max-width: min(640px, calc(100vw - 24px)); }
       .tip-head { white-space: nowrap; }
-      .tip-prompt { margin-top: 3px; font-size: 11px; line-height: 1.35; color: rgb(0, 0, 0); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .tip-prompt { margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--fg); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .tip-tools { margin-top: 3px; font-family: Consolas, monospace; font-size: 11px; line-height: 1.35; color: rgb(60, 160, 60); white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-      .tip-tool-target { color: rgb(0, 0, 0); }
+      .tip-tool-target { color: var(--fg); }
     \`;
     root.appendChild(style);
 
@@ -395,29 +399,13 @@ function buildFloatingHostJs() {
     const tokCard = el("section", "card");
     const ch = el("div", "card-header");
     const hl = el("div", "header-left");
-    ui.secTokens = el("span", "title", "トークン履歴");
-
-    const legM = el("div", "legend");
-    [
-      ["rgba(56,189,248,0.25)", "rgba(56,189,248,0.5)", "Hydrogen"],
-      ["rgba(34,197,94,0.25)", "rgba(34,197,94,0.5)", "Neon"],
-      ["rgba(239,68,68,0.25)", "rgba(239,68,68,0.5)", "Carbon"]
-    ].forEach(([bg, bd, name]) => {
-      const it = el("span", "legend-item");
-      const sw = el("span", "swatch"); sw.style.background = bg; sw.style.border = "1px solid " + bd;
-      it.append(sw, el("span", "", name));
-      legM.appendChild(it);
-    });
 
     const legT = el("div", "legend");
     const mkSw = (bg, lblNode) => { const it = el("span", "legend-item"); const sw = el("span", "swatch"); sw.style.background = bg; it.append(sw, lblNode); return it; };
     ui.legCache = el("span", "", "キャッシュ(1/20)");
     ui.legInput = el("span", "", "入力");
     ui.legOutput = el("span", "", "出力(×5)");
-    ui.legSpan = el("span", "", "維持時間");
-    const itSpan = el("span", "legend-item"); itSpan.append(el("span", "swatch-split"), ui.legSpan);
-    legT.append(mkSw("rgba(56,189,248,0.72)", ui.legCache), mkSw("rgba(34,197,94,0.72)", ui.legInput), mkSw("rgba(191,102,102,0.88)", ui.legOutput), itSpan);
-    hl.append(ui.secTokens, legM, legT);
+    legT.append(mkSw("rgba(56,189,248,0.72)", ui.legCache), mkSw("rgba(34,197,94,0.72)", ui.legInput), mkSw("rgba(191,102,102,0.88)", ui.legOutput));
 
     const bgr = el("div", "btn-group-right");
     ui.btnInterval = el("button", "btn active", "送信間隔"); ui.btnInterval.type = "button";
@@ -429,7 +417,7 @@ function buildFloatingHostJs() {
     ui.btnCost.onclick = () => { valueMode = "cost"; renderChart(); };
     seg.append(ui.btnTokens, ui.btnCost);
     bgr.append(ui.btnInterval, seg);
-    ch.append(hl, bgr);
+    ch.append(hl, legT, bgr);
 
     const cw = el("div", "chart-wrap");
     ui.yAxis = el("div", "y-axis mono");
@@ -455,6 +443,40 @@ function buildFloatingHostJs() {
       dragging = false; ui.chartScroll.style.cursor = "grab";
     });
     // Interval toggle is only via the btnInterval button (click on chart no longer toggles)
+    let labelBandHovering = false;
+    host.addEventListener("mousemove", e => {
+      if (dragging || !ui.chartLabels || !ui.chartScroll) return;
+      const lr = ui.chartLabels.getBoundingClientRect();
+      const sr = ui.chartScroll.getBoundingClientRect();
+      const inBand = lr.height > 0 && e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= lr.top && e.clientY <= lr.top + 35;
+      if (inBand) {
+        const relX = e.clientX - lr.left;
+        let hitModel = "";
+        const ch = ui.chartLabels.children;
+        for (let i = 0; i < ch.length; i++) {
+          const c = ch[i];
+          if (relX >= c.offsetLeft && relX < c.offsetLeft + c.offsetWidth) {
+            hitModel = c.dataset.model || "";
+            break;
+          }
+        }
+        if (hitModel) {
+          labelBandHovering = true;
+          showTip(hitModel, e);
+          return;
+        }
+      }
+      if (labelBandHovering) {
+        labelBandHovering = false;
+        hideTip();
+      }
+    }, true);
+    host.addEventListener("mouseleave", () => {
+      if (labelBandHovering) {
+        labelBandHovering = false;
+        hideTip();
+      }
+    });
 
     ui.promptViewer = el("div", "prompt-viewer");
     const pvHead = el("div", "prompt-viewer-head");
@@ -478,38 +500,7 @@ function buildFloatingHostJs() {
 
     tokCard.append(ch, cw, ui.promptViewer);
 
-    // Row 3: Usage Dual Color Bars (Gemini 9 : Claude 1) between chart bottom axis and close bar
-    const usageRow = el("div", "usage-row");
-    const makeUsageBar = (flexVal, label, keyPrefix, barColor, lineColor, glowColor) => {
-      const box = el("div", "usage-bar");
-      box.style.flex = String(flexVal);
-      const segWeekly = el("div", "usage-seg");
-      segWeekly.style.background = barColor;
-      segWeekly.style.zIndex = "1";
-      const seg5h = el("div", "usage-5h-line");
-      seg5h.style.background = lineColor;
-      seg5h.style.boxShadow = "0 0 4px " + glowColor;
-      const lbl = el("span", "usage-lbl", label);
-      box.append(segWeekly, seg5h, lbl);
-      const getTip = () => {
-        const u = state.usage || {};
-        const w = u[keyPrefix + "Weekly"];
-        const h = u[keyPrefix + "5h"];
-        if (typeof w !== "number" && typeof h !== "number") {
-          return label + ": (取得中...)";
-        }
-        return label + "  Weekly: " + (w ?? "-") + "%  /  5h: " + (h ?? "-") + "%";
-      };
-      box.addEventListener("mouseenter", e => showTip(getTip(), e));
-      box.addEventListener("mousemove", e => showTip(getTip(), e));
-      box.addEventListener("mouseleave", hideTip);
-      return { box, segWeekly, seg5h };
-    };
-    ui.uGemini = makeUsageBar(9, "gemini", "gemini", "#508200", "#00CC4A", "rgba(0, 204, 74, 0.75)");
-    ui.uClaude = makeUsageBar(1, "claude", "claude", "#826800", "#FFAE00", "rgba(255, 174, 0, 0.75)");
-    usageRow.append(ui.uGemini.box, ui.uClaude.box);
-
-    main.append(setBar, tokCard, usageRow);
+    main.append(setBar, tokCard);
 
     // Bottom Footer: Full-Left Close Bar | Right Title + Status
     const footer = el("footer");
@@ -528,7 +519,7 @@ function buildFloatingHostJs() {
     ui.floatTip = el("div", "float-tip mono");
     wrap.append(main, footer, ui.floatTip);
     root.appendChild(wrap);
-    document.body.appendChild(host);
+    (document.querySelector(".monaco-workbench") || document.body).appendChild(host);
   }
 
   function applyState() {
@@ -537,11 +528,9 @@ function buildFloatingHostJs() {
     ui.btnJa.classList.toggle("active", state.lang === "ja");
     ui.btnEn.classList.toggle("active", state.lang === "en");
     ui.connBadge.textContent = (state.connected ? t("connOk") : t("connNg")) + " (:" + (c.port || 9222) + ")";
-    ui.secTokens.textContent = t("secTokens");
     ui.legCache.textContent = t("legCacheCost");
     ui.legInput.textContent = t("legInput");
     ui.legOutput.textContent = valueMode === "cost" ? t("legOutputCost") : t("legOutputRaw");
-    ui.legSpan.textContent = t("legSpan");
     ui.btnInterval.textContent = t("btnInterval");
     ui.btnTokens.textContent = t("modeTokens");
     ui.btnCost.textContent = t("modeCost");
@@ -573,19 +562,6 @@ function buildFloatingHostJs() {
     ui.selVol.value = String(c.volume || 100);
     ui.chkGuardIn.checked = Boolean(c.guardInput);
     ui.chkGuardOut.checked = Boolean(c.guardOutput);
-
-    const renderUsageBar = (barObj, weeklyPct, h5Pct) => {
-      if (!barObj) return;
-      const w = typeof weeklyPct === "number" ? Math.max(0, Math.min(100, weeklyPct)) : 0;
-      const h = typeof h5Pct === "number" ? Math.max(0, Math.min(100, h5Pct)) : 0;
-      barObj.seg5h.style.left = "0%";
-      barObj.seg5h.style.width = h + "%";
-      barObj.segWeekly.style.left = "0%";
-      barObj.segWeekly.style.width = w + "%";
-    };
-    const u = state.usage || {};
-    renderUsageBar(ui.uGemini, u.geminiWeekly, u.gemini5h);
-    renderUsageBar(ui.uClaude, u.claudeWeekly, u.claude5h);
   }
 
   function renderChart() {
@@ -629,6 +605,9 @@ function buildFloatingHostJs() {
       }
     });
 
+    const bandBg = computeBandBg();
+    ui.chartLabels.style.background = bandBg;
+
     const useCalls = chartMode === "time" && Array.isArray(state.calls) && state.calls.length > 0;
     const list = useCalls ? state.calls : (Array.isArray(state.turns) ? state.turns : []);
     ui.chartStage.appendChild(el("div", "spacer"));
@@ -651,23 +630,20 @@ function buildFloatingHostJs() {
         const gPx = gapToPx(cy.flushGap);
         if (gPx > 0) {
           const first = cy.items[0].item;
+          const prevCyItem = cycles[cIdx - 1].items[cycles[cIdx - 1].items.length - 1].item;
+          const gapModel = first.model || (prevCyItem && prevCyItem.model) || "";
           const gEl = el("div", "gap-col");
           gEl.style.cssText = "width:" + gPx + "px;height:" + STAGE_H + "px;";
-          const gTxt = "#" + cy.prevN + "→#" + first.n + "  " + fmtMSS(cy.flushGap);
+          const gTxt = (gapModel ? ("[" + gapModel + "]" + String.fromCharCode(10)) : "") + "#" + cy.prevN + "→#" + first.n + "  " + fmtMSS(cy.flushGap);
           gEl.addEventListener("mouseenter", e => showTip(gTxt, e));
           gEl.addEventListener("mousemove", e => showTip(gTxt, e));
           gEl.addEventListener("mouseleave", hideTip);
           ui.chartStage.appendChild(gEl);
 
-          const prevCyItem = cycles[cIdx - 1].items[cycles[cIdx - 1].items.length - 1].item;
           const sameModel = modelGroup(prevCyItem.model) && modelGroup(prevCyItem.model) === modelGroup(first.model);
           const gLbl = el("div");
-          gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:" + (sameModel ? modelBandBg(first.model) : "transparent") + ";";
-          if (sameModel && first.model) {
-            gLbl.addEventListener("mouseenter", e => showTip(first.model, e));
-            gLbl.addEventListener("mousemove", e => showTip(first.model, e));
-            gLbl.addEventListener("mouseleave", hideTip);
-          }
+          gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:transparent;";
+          if (sameModel && first.model) gLbl.dataset.model = first.model;
           ui.chartLabels.appendChild(gLbl);
         }
       }
@@ -685,7 +661,7 @@ function buildFloatingHostJs() {
       });
 
       const band = el("div", "band");
-      band.style.background = (cIdx % 2 === 1) ? "rgb(240, 240, 245)" : "rgb(245, 240, 240)";
+      band.style.background = bandBg;
       const durLabel = fmtMSS(durSec);
       if (bandWidthPx >= Math.ceil(durLabel.length * 6.5) + 4) {
         band.appendChild(el("div", "band-dur mono", durLabel));
@@ -702,9 +678,10 @@ function buildFloatingHostJs() {
           const gSec = Math.max(0, item.gapSec || 0);
           const gPx = isSameTurn ? 0 : gapToPx(gSec);
           if (gPx > 0) {
+            const gapModel = item.model || prev.model || "";
             const gEl = el("div", "gap-col");
             gEl.style.cssText = "width:" + gPx + "px;height:" + BAR_H + "px;";
-            const gTxt = "#" + prev.n + "→#" + item.n + "  " + fmtMSS(gSec);
+            const gTxt = (gapModel ? ("[" + gapModel + "]" + String.fromCharCode(10)) : "") + "#" + prev.n + "→#" + item.n + "  " + fmtMSS(gSec);
             gEl.addEventListener("mouseenter", e => showTip(gTxt, e));
             gEl.addEventListener("mousemove", e => showTip(gTxt, e));
             gEl.addEventListener("mouseleave", hideTip);
@@ -712,12 +689,8 @@ function buildFloatingHostJs() {
 
             const sameModel = modelGroup(prev.model) && modelGroup(prev.model) === modelGroup(item.model);
             const gLbl = el("div");
-            gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:" + (sameModel ? modelBandBg(item.model) : "transparent") + ";";
-            if (sameModel && item.model) {
-              gLbl.addEventListener("mouseenter", e => showTip(item.model, e));
-              gLbl.addEventListener("mousemove", e => showTip(item.model, e));
-              gLbl.addEventListener("mouseleave", hideTip);
-            }
+            gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:transparent;";
+            if (sameModel && item.model) gLbl.dataset.model = item.model;
             ui.chartLabels.appendChild(gLbl);
           }
         }
@@ -794,12 +767,8 @@ function buildFloatingHostJs() {
           ? ((item.sub === 1 && item.n % 5 === 0) || (gIdx === list.length - 1 && !(item.sub > 1 && item.n % 5 === 0)))
           : (item.n % 5 === 0 || gIdx === list.length - 1);
         const xl = el("div", "", showTurnLbl ? String(item.n) : "");
-        xl.style.cssText = "flex-shrink:0;width:" + BAR_W + "px;height:10px;line-height:10px;text-align:center;overflow:visible;background:" + modelBandBg(item.model) + ";";
-        if (item.model) {
-          xl.addEventListener("mouseenter", e => showTip(item.model, e));
-          xl.addEventListener("mousemove", e => showTip(item.model, e));
-          xl.addEventListener("mouseleave", hideTip);
-        }
+        xl.style.cssText = "flex-shrink:0;width:" + BAR_W + "px;height:10px;line-height:1;padding-top:0;text-align:center;overflow:visible;background:transparent;";
+        if (item.model) xl.dataset.model = item.model;
         ui.chartLabels.appendChild(xl);
       });
 
@@ -820,8 +789,12 @@ function buildFloatingHostJs() {
     usageHoverHost = document.createElement("div");
     usageHoverHost.id = "anti-helper-usage-hover";
     usageHoverHost.tabIndex = -1;
-    usageHoverHost.style.cssText = "position:fixed;right:12px;bottom:28px;width:300px;z-index:2147483645;display:none;outline:none;";
+    usageHoverHost.style.cssText = "position:fixed;right:12px;bottom:28px;width:max-content;min-width:300px;z-index:2147483645;display:none;outline:none;";
     usageHoverHost.addEventListener("blur", () => {
+      if (usageHoverOpen) closeUsageHover();
+    });
+    usageHoverHost.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (usageHoverOpen) closeUsageHover();
     });
     const sr = usageHoverHost.attachShadow({ mode: "open" });
@@ -829,18 +802,28 @@ function buildFloatingHostJs() {
     st.textContent = \`
       * { box-sizing: border-box; }
       .uh-card {
-        background: #ffffff; color: #1f2937;
-        border: 1px solid #cbd5e1; border-radius: 7px;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+        background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #ffffff));
+        color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #1f2937));
+        border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-widget-border, #cbd5e1));
+        border-radius: 7px;
+        box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(15, 23, 42, 0.22));
         padding: 7px 9px; display: flex; flex-direction: column; gap: 5px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
       .uh-bars { display: flex; align-items: center; gap: 6px; }
-      .uh-bar { position: relative; height: 12px; border-radius: 3px; background: #d1d5db; overflow: hidden; }
+      .uh-bar { position: relative; height: 12px; border-radius: 3px; background: rgba(128, 128, 128, 0.32); overflow: hidden; }
       .uh-seg { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; }
       .uh-line { position: absolute; left: 0; top: 50%; height: 40%; min-height: 4px; transform: translateY(-50%); z-index: 2; }
       .uh-lbl { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 8.5px; line-height: 1; color: #ffffff; text-shadow: 0 0 2px rgba(0,0,0,0.75); font-weight: 600; z-index: 3; pointer-events: none; }
-      .uh-meta { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: #475569; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .uh-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; font-size: 10px; line-height: 1.3; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #475569)); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .uh-tbl { display: grid; grid-template-columns: auto auto auto auto auto auto auto auto auto auto auto; align-items: baseline; row-gap: 1px; }
+      .uh-k { text-align: right; font-weight: 500; white-space: nowrap; }
+      .uh-c { padding: 0 2px 0 1px; }
+      .uh-num { font-family: "Arial Black", "Segoe UI Black", "Verdana", sans-serif; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; letter-spacing: 0.02em; }
+      .uh-pct { font-size: 9.5px; }
+      .uh-left { font-size: 9.5px; padding: 0 4px; opacity: 0.85; }
+      .uh-u { font-size: 9.5px; padding-right: 3px; opacity: 0.9; }
+      .uh-u-last { font-size: 9.5px; opacity: 0.9; }
     \`;
     sr.appendChild(st);
 
@@ -854,38 +837,507 @@ function buildFloatingHostJs() {
       box.append(sw, sh, lb);
       return { box, sw, sh };
     };
-    const gBar = mkBar(9, "gemini", "#508200", "#00CC4A", "rgba(0,204,74,0.75)");
-    const cBar = mkBar(1, "claude", "#826800", "#FFAE00", "rgba(255,174,0,0.75)");
+    const gBar = mkBar(9, "Gemini", barColors.gW, barColors.gH, hexToRgba(barColors.gH, 0.75));
+    const cBar = mkBar(3, "Claude", barColors.cW, barColors.cH, hexToRgba(barColors.cH, 0.75));
     bars.append(gBar.box, cBar.box);
 
     const meta = document.createElement("div"); meta.className = "uh-meta";
-    const gTxt = document.createElement("span");
-    const cTxt = document.createElement("span");
-    meta.append(gTxt, cTxt);
+    const gTbl = document.createElement("div"); gTbl.className = "uh-tbl";
+    const cTbl = document.createElement("div"); cTbl.className = "uh-tbl";
+    meta.append(gTbl, cTbl);
 
     card.append(bars, meta);
     sr.appendChild(card);
-    document.documentElement.appendChild(usageHoverHost);
-    uhUI = { gBar, cBar, gTxt, cTxt };
+    (document.querySelector(".monaco-workbench") || document.body).appendChild(usageHoverHost);
+    uhUI = { card, gBar, cBar, gTbl, cTbl };
+  }
+
+  const COLOR_STORAGE_KEY = "ah_usage_bar_colors";
+  const DEFAULT_BAR_COLORS = { gW: "#508200", gH: "#00CC4A", cW: "#826800", cH: "#FFAE00" };
+  function normalizeHex(hex, fallback) {
+    const s = String(hex || "").trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{6}$/.test(s)) return "#" + s.toUpperCase();
+    return fallback;
+  }
+  function loadBarColors() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLOR_STORAGE_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return {
+          gW: normalizeHex(raw.gW, DEFAULT_BAR_COLORS.gW),
+          gH: normalizeHex(raw.gH, DEFAULT_BAR_COLORS.gH),
+          cW: normalizeHex(raw.cW, DEFAULT_BAR_COLORS.cW),
+          cH: normalizeHex(raw.cH, DEFAULT_BAR_COLORS.cH),
+        };
+      }
+    } catch (_) {}
+    return Object.assign({}, DEFAULT_BAR_COLORS);
+  }
+  let barColors = loadBarColors();
+  function saveBarColors() {
+    try { localStorage.setItem(COLOR_STORAGE_KEY, JSON.stringify(barColors)); } catch (_) {}
+  }
+  function hexToRgb(hex) {
+    const h = normalizeHex(hex, "#000000").slice(1);
+    return {
+      r: parseInt(h.slice(0, 2), 16),
+      g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16),
+    };
+  }
+  function rgbToHex(r, g, b) {
+    const cl = (v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0)));
+    return "#" + [cl(r), cl(g), cl(b)].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  function hexToRgba(hex, a) {
+    const c = hexToRgb(hex);
+    return "rgba(" + c.r + "," + c.g + "," + c.b + "," + a + ")";
+  }
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === rn) h = ((gn - bn) / d) % 6;
+      else if (max === gn) h = (bn - rn) / d + 2;
+      else h = (rn - gn) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    const s = max === 0 ? 0 : d / max;
+    return { h, s, v: max };
+  }
+  function hsvToRgb(h, s, v) {
+    const hh = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = v - c;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (hh < 60) { r1 = c; g1 = x; }
+    else if (hh < 120) { r1 = x; g1 = c; }
+    else if (hh < 180) { g1 = c; b1 = x; }
+    else if (hh < 240) { g1 = x; b1 = c; }
+    else if (hh < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return {
+      r: Math.round((r1 + m) * 255),
+      g: Math.round((g1 + m) * 255),
+      b: Math.round((b1 + m) * 255),
+    };
+  }
+  function formatResetShort(isoStr) {
+    if (!isoStr || typeof isoStr !== "string") return "";
+    const ms = Date.parse(isoStr);
+    if (!Number.isFinite(ms)) return "";
+    const diffMs = ms - Date.now();
+    if (diffMs <= 0) return "0h0m";
+    const totalMin = Math.floor(diffMs / 60000);
+    const d = Math.floor(totalMin / 1440);
+    const h = Math.floor((totalMin % 1440) / 60);
+    const m = totalMin % 60;
+    if (d > 0) return d + "d" + h + "h";
+    return h + "h" + m + "m";
+  }
+  function parseResetParts(isoStr) {
+    if (!isoStr || typeof isoStr !== "string") return null;
+    const ms = Date.parse(isoStr);
+    if (!Number.isFinite(ms)) return null;
+    const diffMs = ms - Date.now();
+    if (diffMs <= 0) return { d: 0, h: 0, m: 0 };
+    const totalMin = Math.floor(diffMs / 60000);
+    return {
+      d: Math.floor(totalMin / 1440),
+      h: Math.floor((totalMin % 1440) / 60),
+      m: totalMin % 60,
+    };
+  }
+
+  const sbBarMap = new Map();
+  function renderStatusBarUsage() {
+    const u = state.usage || {};
+    const wReset = formatResetShort(u.geminiWeeklyReset || u.claudeWeeklyReset);
+    const hReset = formatResetShort(u.gemini5hReset || u.claude5hReset);
+    const gW = typeof u.geminiWeekly === "number" ? Math.max(0, Math.min(100, u.geminiWeekly)) : 0;
+    const gH = typeof u.gemini5h === "number" ? Math.max(0, Math.min(100, u.gemini5h)) : 0;
+    const cW = typeof u.claudeWeekly === "number" ? Math.max(0, Math.min(100, u.claudeWeekly)) : 0;
+    const cH = typeof u.claude5h === "number" ? Math.max(0, Math.min(100, u.claude5h)) : 0;
+    for (const [item, sb] of sbBarMap.entries()) {
+      if (!item || !item.isConnected || !sb.wrap.isConnected) {
+        sbBarMap.delete(item);
+        continue;
+      }
+      sb.wTxt.textContent = wReset;
+      sb.wTxt.style.display = wReset ? "inline" : "none";
+      sb.hTxt.textContent = hReset;
+      sb.hTxt.style.display = hReset ? "inline" : "none";
+      sb.gSw.style.width = gW + "%";
+      sb.gSw.style.background = barColors.gW;
+      sb.gSh.style.width = gH + "%";
+      sb.gSh.style.background = barColors.gH;
+      sb.gSh.style.boxShadow = "0 0 3px " + hexToRgba(barColors.gH, 0.75);
+      sb.cSw.style.width = cW + "%";
+      sb.cSw.style.background = barColors.cW;
+      sb.cSh.style.width = cH + "%";
+      sb.cSh.style.background = barColors.cH;
+      sb.cSh.style.boxShadow = "0 0 3px " + hexToRgba(barColors.cH, 0.75);
+    }
   }
 
   function renderUsageHover() {
     if (!uhUI) return;
     const u = state.usage || {};
-    const apply = (barObj, wPct, hPct) => {
+    const apply = (barObj, wPct, hPct, wCol, hCol) => {
       const w = typeof wPct === "number" ? Math.max(0, Math.min(100, wPct)) : 0;
       const h = typeof hPct === "number" ? Math.max(0, Math.min(100, hPct)) : 0;
       barObj.sw.style.width = w + "%";
+      barObj.sw.style.background = wCol;
       barObj.sh.style.width = h + "%";
+      barObj.sh.style.background = hCol;
+      barObj.sh.style.boxShadow = "0 0 4px " + hexToRgba(hCol, 0.75);
     };
-    apply(uhUI.gBar, u.geminiWeekly, u.gemini5h);
-    apply(uhUI.cBar, u.claudeWeekly, u.claude5h);
-    uhUI.gTxt.textContent = "gemini W:" + (u.geminiWeekly ?? "-") + "% / 5h:" + (u.gemini5h ?? "-") + "%";
-    uhUI.cTxt.textContent = "claude W:" + (u.claudeWeekly ?? "-") + "% / 5h:" + (u.claude5h ?? "-") + "%";
+    apply(uhUI.gBar, u.geminiWeekly, u.gemini5h, barColors.gW, barColors.gH);
+    apply(uhUI.cBar, u.claudeWeekly, u.claude5h, barColors.cW, barColors.cH);
+    const fillTbl = (tbl, name, wPct, wIso, hPct, hIso) => {
+      while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+      const addRow = (lbl, pct, iso) => {
+        const p = parseResetParts(iso);
+        const mk = (cls, txt) => { const s = document.createElement("span"); s.className = cls; s.textContent = txt; return s; };
+        tbl.append(
+          mk("uh-k", lbl),
+          mk("uh-c", ":"),
+          mk("uh-num", typeof pct === "number" ? String(pct) : "-"),
+          mk("uh-pct", "%"),
+          mk("uh-left", p ? "left" : ""),
+          mk("uh-num", p && p.d > 0 ? String(p.d) : ""),
+          mk("uh-u", p && p.d > 0 ? "d" : ""),
+          mk("uh-num", p ? String(p.h) : ""),
+          mk("uh-u", p ? "h" : ""),
+          mk("uh-num", p ? String(p.m) : ""),
+          mk("uh-u-last", p ? "m" : "")
+        );
+      };
+      addRow(name + " W", wPct, wIso);
+      addRow("5h", hPct, hIso);
+    };
+    fillTbl(uhUI.gTbl, "Gemini", u.geminiWeekly, u.geminiWeeklyReset, u.gemini5h, u.gemini5hReset);
+    fillTbl(uhUI.cTbl, "Claude", u.claudeWeekly, u.claudeWeeklyReset, u.claude5h, u.claude5hReset);
+  }
+
+  function applyColorsEverywhere() {
+    renderStatusBarUsage();
+    if (uhUI) renderUsageHover();
+  }
+
+  let colorPickerHost = null;
+  let colorPickerOpen = false;
+  let cpUI = null;
+  let cpSlot = "gW";
+  let cpHsv = rgbToHsv(80, 130, 0);
+
+  function buildColorPickerUI() {
+    if (colorPickerHost && colorPickerHost.isConnected) return;
+    colorPickerHost = document.createElement("div");
+    colorPickerHost.id = "anti-helper-color-picker";
+    colorPickerHost.tabIndex = -1;
+    colorPickerHost.style.cssText = "position:fixed;right:12px;bottom:28px;width:380px;z-index:2147483646;display:none;outline:none;";
+    const sr = colorPickerHost.attachShadow({ mode: "open" });
+    const st = document.createElement("style");
+    st.textContent = \`
+      * { box-sizing: border-box; }
+      .cp-card {
+        background: var(--vscode-editorWidget-background, var(--vscode-editor-background, #ffffff));
+        color: var(--vscode-editorWidget-foreground, var(--vscode-foreground, #1f2937));
+        border: 1px solid var(--vscode-widget-border, #cbd5e1); border-radius: 9px;
+        box-shadow: 0 10px 28px var(--vscode-widget-shadow, rgba(15, 23, 42, 0.25));
+        padding: 12px; display: flex; flex-direction: column; gap: 10px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        user-select: none;
+      }
+      .cp-main { display: flex; align-items: stretch; gap: 10px; }
+      .cp-sq-wrap {
+        position: relative; width: 168px; height: 168px; flex-shrink: 0;
+        border-radius: 6px; overflow: hidden; border: 1px solid var(--vscode-widget-border, #d1d5db); cursor: crosshair;
+      }
+      .cp-sq-wrap canvas { display: block; width: 168px; height: 168px; }
+      .cp-cursor {
+        position: absolute; width: 14px; height: 14px; border-radius: 50%;
+        border: 2px solid #1f2937; box-shadow: 0 0 0 1.5px rgba(255,255,255,0.9);
+        transform: translate(-50%, -50%); pointer-events: none;
+      }
+      .cp-preview {
+        width: 26px; height: 168px; flex-shrink: 0; border-radius: 6px;
+        border: 1px solid var(--vscode-widget-border, rgba(15,23,42,0.18));
+      }
+      .cp-val-wrap {
+        position: relative; width: 18px; height: 168px; flex-shrink: 0;
+        display: flex; justify-content: center; cursor: ns-resize;
+      }
+      .cp-val-track {
+        width: 10px; height: 100%; border-radius: 5px;
+        border: 1px solid var(--vscode-widget-border, rgba(15,23,42,0.12));
+      }
+      .cp-val-thumb {
+        position: absolute; left: 50%; width: 16px; height: 16px; border-radius: 50%;
+        background: #111827; border: 3px solid #ffffff;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+        transform: translate(-50%, -50%); pointer-events: none;
+      }
+      .cp-fields {
+        display: flex; flex-direction: column; justify-content: flex-start;
+        gap: 8px; flex-shrink: 0;
+      }
+      .cp-in {
+        width: 74px; height: 28px; padding: 0 6px; font-size: 11.5px;
+        border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, #cbd5e1));
+        border-radius: 5px;
+        background: var(--vscode-input-background, #ffffff);
+        color: var(--vscode-input-foreground, var(--vscode-foreground, #111827));
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        outline: none;
+      }
+      .cp-in:focus { border-color: var(--vscode-focusBorder, #3b82f6); }
+      .cp-rgb-row { display: flex; align-items: center; gap: 6px; }
+      .cp-rgb-row .cp-in { width: 74px; }
+      .cp-rgb-lbl { font-size: 12px; font-weight: 600; color: var(--vscode-descriptionForeground, #334155); width: 14px; text-align: left; }
+      .cp-radios {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, #e2e8f0);
+        font-size: 11px; color: var(--vscode-foreground, #1e293b);
+      }
+      .cp-radios-left { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+      .cp-rgrp { display: flex; align-items: center; gap: 5px; }
+      .cp-rgrp-name { font-weight: 700; color: var(--vscode-descriptionForeground, #475569); font-size: 11px; }
+      .cp-radio-lbl { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; font-weight: 600; }
+      .cp-radio-lbl input { margin: 0; cursor: pointer; accent-color: var(--vscode-button-background, #2563eb); }
+      .cp-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+      .cp-btn {
+        padding: 3px 9px; border-radius: 5px; font-size: 11px; cursor: pointer;
+        border: 1px solid var(--vscode-widget-border, #cbd5e1);
+        background: var(--vscode-button-secondaryBackground, #f8fafc);
+        color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #1e293b));
+        font-weight: 600;
+      }
+      .cp-btn:hover { background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground, #e2e8f0)); }
+      .cp-btn-ok {
+        border-color: var(--vscode-button-background, #2563eb);
+        background: var(--vscode-button-background, #2563eb);
+        color: var(--vscode-button-foreground, #ffffff);
+      }
+      .cp-btn-ok:hover { background: var(--vscode-button-hoverBackground, #1d4ed8); }
+    \`;
+    sr.appendChild(st);
+
+    const card = document.createElement("div"); card.className = "cp-card";
+    const main = document.createElement("div"); main.className = "cp-main";
+
+    const sqWrap = document.createElement("div"); sqWrap.className = "cp-sq-wrap";
+    const canvas = document.createElement("canvas");
+    canvas.width = 168; canvas.height = 168;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const gradH = ctx.createLinearGradient(0, 0, 168, 0);
+      gradH.addColorStop(0 / 6, "#ff0000");
+      gradH.addColorStop(1 / 6, "#ffff00");
+      gradH.addColorStop(2 / 6, "#00ff00");
+      gradH.addColorStop(3 / 6, "#00ffff");
+      gradH.addColorStop(4 / 6, "#0000ff");
+      gradH.addColorStop(5 / 6, "#ff00ff");
+      gradH.addColorStop(6 / 6, "#ff0000");
+      ctx.fillStyle = gradH;
+      ctx.fillRect(0, 0, 168, 168);
+      const gradS = ctx.createLinearGradient(0, 0, 0, 168);
+      gradS.addColorStop(0, "rgba(255,255,255,0)");
+      gradS.addColorStop(1, "rgba(255,255,255,1)");
+      ctx.fillStyle = gradS;
+      ctx.fillRect(0, 0, 168, 168);
+    }
+    const cursor = document.createElement("div"); cursor.className = "cp-cursor";
+    sqWrap.append(canvas, cursor);
+
+    const preview = document.createElement("div"); preview.className = "cp-preview";
+
+    const valWrap = document.createElement("div"); valWrap.className = "cp-val-wrap";
+    const valTrack = document.createElement("div"); valTrack.className = "cp-val-track";
+    const valThumb = document.createElement("div"); valThumb.className = "cp-val-thumb";
+    valWrap.append(valTrack, valThumb);
+
+    const fields = document.createElement("div"); fields.className = "cp-fields";
+    const inHex = document.createElement("input"); inHex.className = "cp-in"; inHex.type = "text"; inHex.maxLength = 7;
+    const mkRgb = (lblTxt) => {
+      const row = document.createElement("div"); row.className = "cp-rgb-row";
+      const inp = document.createElement("input"); inp.className = "cp-in"; inp.type = "number"; inp.min = "0"; inp.max = "255";
+      const lbl = document.createElement("span"); lbl.className = "cp-rgb-lbl"; lbl.textContent = lblTxt;
+      row.append(inp, lbl);
+      return { row, inp };
+    };
+    const fR = mkRgb("R");
+    const fG = mkRgb("G");
+    const fB = mkRgb("B");
+    fields.append(inHex, fR.row, fG.row, fB.row);
+
+    main.append(sqWrap, preview, valWrap, fields);
+
+    const radios = document.createElement("div"); radios.className = "cp-radios";
+    const radioInputs = {};
+    const mkRadio = (slotKey, labelTxt) => {
+      const lbl = document.createElement("label"); lbl.className = "cp-radio-lbl";
+      const inp = document.createElement("input"); inp.type = "radio"; inp.name = "ah_cp_slot"; inp.value = slotKey;
+      inp.checked = slotKey === cpSlot;
+      inp.addEventListener("change", () => {
+        if (!inp.checked) return;
+        cpSlot = slotKey;
+        loadSlotIntoPicker();
+      });
+      const sp = document.createElement("span"); sp.textContent = labelTxt;
+      lbl.append(inp, sp);
+      radioInputs[slotKey] = inp;
+      return lbl;
+    };
+    const radiosLeft = document.createElement("div"); radiosLeft.className = "cp-radios-left";
+    const grpG = document.createElement("div"); grpG.className = "cp-rgrp";
+    const grpGN = document.createElement("span"); grpGN.className = "cp-rgrp-name"; grpGN.textContent = "Gemini";
+    grpG.append(grpGN, mkRadio("gW", "w"), mkRadio("gH", "5h"));
+    const grpC = document.createElement("div"); grpC.className = "cp-rgrp";
+    const grpCN = document.createElement("span"); grpCN.className = "cp-rgrp-name"; grpCN.textContent = "Claude";
+    grpC.append(grpCN, mkRadio("cW", "w"), mkRadio("cH", "5h"));
+    radiosLeft.append(grpG, grpC);
+
+    const foot = document.createElement("div"); foot.className = "cp-foot";
+    const btnDef = document.createElement("button"); btnDef.type = "button"; btnDef.className = "cp-btn"; btnDef.textContent = "Default";
+    const btnOk = document.createElement("button"); btnOk.type = "button"; btnOk.className = "cp-btn cp-btn-ok"; btnOk.textContent = "OK";
+    foot.append(btnDef, btnOk);
+    radios.append(radiosLeft, foot);
+
+    card.append(main, radios);
+    sr.appendChild(card);
+    (document.querySelector(".monaco-workbench") || document.body).appendChild(colorPickerHost);
+    cpUI = { sqWrap, cursor, preview, valWrap, valTrack, valThumb, inHex, inR: fR.inp, inG: fG.inp, inB: fB.inp, radioInputs };
+
+    const syncPickerVisuals = (skipInputs) => {
+      const rgb = hsvToRgb(cpHsv.h, cpHsv.s, cpHsv.v);
+      const fullRgb = hsvToRgb(cpHsv.h, cpHsv.s, 1);
+      const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+      const fullHex = rgbToHex(fullRgb.r, fullRgb.g, fullRgb.b);
+      cpUI.cursor.style.left = Math.max(0, Math.min(168, (cpHsv.h / 360) * 168)) + "px";
+      cpUI.cursor.style.top = Math.max(0, Math.min(168, (1 - cpHsv.s) * 168)) + "px";
+      cpUI.preview.style.background = hex;
+      cpUI.valTrack.style.background = "linear-gradient(to bottom, " + fullHex + " 0%, #000000 100%)";
+      cpUI.valThumb.style.top = Math.max(0, Math.min(168, (1 - cpHsv.v) * 168)) + "px";
+      if (!skipInputs) {
+        cpUI.inHex.value = hex;
+        cpUI.inR.value = String(rgb.r);
+        cpUI.inG.value = String(rgb.g);
+        cpUI.inB.value = String(rgb.b);
+      }
+      barColors[cpSlot] = hex;
+      saveBarColors();
+      applyColorsEverywhere();
+    };
+
+    const loadSlotIntoPicker = () => {
+      const rgb = hexToRgb(barColors[cpSlot]);
+      cpHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+      for (const k of Object.keys(cpUI.radioInputs)) { cpUI.radioInputs[k].checked = (k === cpSlot); }
+      syncPickerVisuals(false);
+    };
+    cpUI.loadSlotIntoPicker = loadSlotIntoPicker;
+
+    const updateFromSquare = (ev) => {
+      const r = cpUI.sqWrap.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      const ny = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+      cpHsv.h = nx * 360;
+      cpHsv.s = 1 - ny;
+      syncPickerVisuals(false);
+    };
+    let sqDrag = false;
+    cpUI.sqWrap.addEventListener("pointerdown", (ev) => {
+      sqDrag = true;
+      try { cpUI.sqWrap.setPointerCapture(ev.pointerId); } catch (_) {}
+      updateFromSquare(ev);
+    });
+    cpUI.sqWrap.addEventListener("pointermove", (ev) => { if (sqDrag) updateFromSquare(ev); });
+    cpUI.sqWrap.addEventListener("pointerup", () => { sqDrag = false; });
+    cpUI.sqWrap.addEventListener("pointercancel", () => { sqDrag = false; });
+
+    const updateFromVal = (ev) => {
+      const r = cpUI.valWrap.getBoundingClientRect();
+      const ny = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+      cpHsv.v = 1 - ny;
+      syncPickerVisuals(false);
+    };
+    let valDrag = false;
+    cpUI.valWrap.addEventListener("pointerdown", (ev) => {
+      valDrag = true;
+      try { cpUI.valWrap.setPointerCapture(ev.pointerId); } catch (_) {}
+      updateFromVal(ev);
+    });
+    cpUI.valWrap.addEventListener("pointermove", (ev) => { if (valDrag) updateFromVal(ev); });
+    cpUI.valWrap.addEventListener("pointerup", () => { valDrag = false; });
+    cpUI.valWrap.addEventListener("pointercancel", () => { valDrag = false; });
+
+    const onRgbInput = () => {
+      const r = Math.max(0, Math.min(255, parseInt(cpUI.inR.value, 10) || 0));
+      const g = Math.max(0, Math.min(255, parseInt(cpUI.inG.value, 10) || 0));
+      const b = Math.max(0, Math.min(255, parseInt(cpUI.inB.value, 10) || 0));
+      cpHsv = rgbToHsv(r, g, b);
+      const hex = rgbToHex(r, g, b);
+      cpUI.inHex.value = hex;
+      syncPickerVisuals(true);
+    };
+    cpUI.inR.addEventListener("input", onRgbInput);
+    cpUI.inG.addEventListener("input", onRgbInput);
+    cpUI.inB.addEventListener("input", onRgbInput);
+    cpUI.inHex.addEventListener("input", () => {
+      const cleaned = String(cpUI.inHex.value || "").trim().replace(/^#/, "");
+      if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return;
+      const rgb = hexToRgb("#" + cleaned);
+      cpHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+      cpUI.inR.value = String(rgb.r);
+      cpUI.inG.value = String(rgb.g);
+      cpUI.inB.value = String(rgb.b);
+      syncPickerVisuals(true);
+    });
+
+    btnDef.addEventListener("click", () => {
+      barColors = Object.assign({}, DEFAULT_BAR_COLORS);
+      saveBarColors();
+      loadSlotIntoPicker();
+    });
+    btnOk.addEventListener("click", () => {
+      saveBarColors();
+      closeColorPicker();
+    });
+  }
+
+  function openColorPickerAt(anchorEl) {
+    if (usageHoverOpen) closeUsageHover();
+    if (visible) closeMainPanel();
+    buildColorPickerUI();
+    cpUI.loadSlotIntoPicker();
+    colorPickerOpen = true;
+    colorPickerHost.style.display = "block";
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
+      const r = anchorEl.getBoundingClientRect();
+      const w = 380;
+      let left = r.left + r.width / 2 - w / 2;
+      left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+      const bottom = Math.max(26, window.innerHeight - r.top + 6);
+      colorPickerHost.style.left = Math.round(left) + "px";
+      colorPickerHost.style.right = "auto";
+      colorPickerHost.style.bottom = Math.round(bottom) + "px";
+    }
+    try { colorPickerHost.focus({ preventScroll: true }); } catch (_) {}
+  }
+
+  function closeColorPicker() {
+    colorPickerOpen = false;
+    if (colorPickerHost) colorPickerHost.style.display = "none";
   }
 
   function openUsageHoverAt(anchorEl) {
-    if (visible) return;
+    if (visible || colorPickerOpen) return;
     buildUsageHoverUI();
     renderUsageHover();
     usageHoverOpen = true;
@@ -893,7 +1345,7 @@ function buildFloatingHostJs() {
     usageHoverHost.style.display = "block";
     if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
       const r = anchorEl.getBoundingClientRect();
-      const w = 300;
+      const w = usageHoverHost.offsetWidth || 300;
       let left = r.left + r.width / 2 - w / 2;
       left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
       const bottom = Math.max(26, window.innerHeight - r.top + 6);
@@ -920,33 +1372,85 @@ function buildFloatingHostJs() {
     isOpen: () => usageHoverOpen,
     getHost: () => usageHoverHost,
     close: closeUsageHover,
+    isCpOpen: () => colorPickerOpen,
+    getCpHost: () => colorPickerHost,
+    closeCp: closeColorPicker,
     isMainOpen: () => visible,
     getMainHost: () => host,
     closeMain: closeMainPanel,
   };
 
+  function mountStatusBarWidget(item) {
+    const target = item.querySelector("a.statusbar-item-label") || item;
+    for (const ch of Array.from(target.childNodes)) {
+      if (ch.nodeType === 3 && (ch.textContent || "").trim() === "⭕") {
+        ch.textContent = "";
+      } else if (ch.nodeType === 1 && !ch.classList.contains("ah-sb-usage-wrap")) {
+        if ((ch.textContent || "").trim() === "⭕") ch.style.display = "none";
+      }
+    }
+    if (sbBarMap.has(item) && sbBarMap.get(item).wrap.isConnected) return;
+    const wrap = document.createElement("span");
+    wrap.className = "ah-sb-usage-wrap";
+    wrap.style.cssText = "display:inline-flex;align-items:center;gap:4px;vertical-align:middle;line-height:1;";
+    const wTxt = document.createElement("span");
+    wTxt.style.cssText = "font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;opacity:0.9;white-space:nowrap;";
+    const bars = document.createElement("span");
+    bars.style.cssText = "display:inline-flex;align-items:center;gap:2px;width:144px;height:10px;vertical-align:middle;";
+    const mkMini = (flexVal) => {
+      const box = document.createElement("span");
+      box.style.cssText = "position:relative;display:block;height:10px;border-radius:2px;background:rgba(128,128,128,0.35);overflow:hidden;flex:" + flexVal + ";";
+      const sw = document.createElement("span");
+      sw.style.cssText = "position:absolute;top:0;bottom:0;left:0;z-index:1;";
+      const sh = document.createElement("span");
+      sh.style.cssText = "position:absolute;left:0;top:50%;height:40%;min-height:3px;transform:translateY(-50%);z-index:2;";
+      box.append(sw, sh);
+      return { box, sw, sh };
+    };
+    const gMini = mkMini(9);
+    const cMini = mkMini(1);
+    bars.append(gMini.box, cMini.box);
+    const hTxt = document.createElement("span");
+    hTxt.style.cssText = "font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;opacity:0.9;white-space:nowrap;";
+    wrap.append(wTxt, bars, hTxt);
+    target.appendChild(wrap);
+    sbBarMap.set(item, { wrap, wTxt, hTxt, gSw: gMini.sw, gSh: gMini.sh, cSw: cMini.sw, cSh: cMini.sh });
+  }
+
   function hookStatusBarIcon() {
     const items = document.querySelectorAll(".statusbar-item");
     for (const item of items) {
-      if (hookedSbItems.has(item)) continue;
       const id = String(item.id || "").toLowerCase();
       const txt = (item.textContent || "").trim();
-      if (id.includes("anti-helper") || txt === "⭕") {
+      const isOurs = id.includes("anti-helper") || txt === "⭕" || Boolean(item.querySelector(".ah-sb-usage-wrap"));
+      if (!isOurs) continue;
+      if (txt === "❓") continue;
+      mountStatusBarWidget(item);
+      if (!hookedSbItems.has(item)) {
         hookedSbItems.add(item);
         item.addEventListener("mouseenter", () => {
           openUsageHoverAt(item);
         });
+        item.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openColorPickerAt(item);
+        }, true);
       }
     }
+    renderStatusBarUsage();
   }
 
-  if (window.__antiHelperUhDismissVer !== 3) {
-    window.__antiHelperUhDismissVer = 3;
+  if (window.__antiHelperUhDismissVer !== 5) {
+    window.__antiHelperUhDismissVer = 5;
+    if (window.__antiHelperUhDismissTimer) {
+      try { clearInterval(window.__antiHelperUhDismissTimer); } catch (_) {}
+    }
     const isStatusBarIcon = (path) => {
       for (const elNode of path) {
         if (elNode && elNode.classList && elNode.classList.contains("statusbar-item")) {
           const id = String(elNode.id || "").toLowerCase();
-          if (id.includes("anti-helper") || (elNode.textContent || "").trim() === "⭕") return true;
+          if (id.includes("anti-helper") || (elNode.textContent || "").trim() === "⭕" || elNode.querySelector(".ah-sb-usage-wrap")) return true;
         }
       }
       return false;
@@ -959,31 +1463,40 @@ function buildFloatingHostJs() {
     const closeIfOpen = () => {
       const api = window.__antiHelperUhApi;
       if (api && api.isOpen()) api.close();
+      if (api && api.isCpOpen && api.isCpOpen()) api.closeCp();
     };
     document.addEventListener("pointerdown", (e) => {
       const api = window.__antiHelperUhApi;
       if (!api) return;
       if (api.isOpen() && !isInsideElOrIcon(e, api.getHost())) api.close();
+      if (api.isCpOpen && api.isCpOpen() && !isInsideElOrIcon(e, api.getCpHost())) api.closeCp();
       if (api.isMainOpen() && !isInsideElOrIcon(e, api.getMainHost())) api.closeMain();
     }, true);
     document.addEventListener("focusin", (e) => {
       const api = window.__antiHelperUhApi;
       if (!api || !document.hasFocus()) return;
       if (api.isOpen() && !isInsideElOrIcon(e, api.getHost())) api.close();
+      if (api.isCpOpen && api.isCpOpen() && !isInsideElOrIcon(e, api.getCpHost())) api.closeCp();
       if (api.isMainOpen() && !isInsideElOrIcon(e, api.getMainHost())) api.closeMain();
     }, true);
     window.addEventListener("blur", closeIfOpen);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") closeIfOpen();
     }, true);
-    setInterval(() => {
+    window.__antiHelperUhDismissTimer = setInterval(() => {
       const api = window.__antiHelperUhApi;
       if (!api) return;
       const ae = document.activeElement;
-      if (api.isOpen()) {
+      if (api.isOpen() && document.hasFocus()) {
         const h = api.getHost();
-        if (!document.hasFocus() || (ae && ae !== h && ae !== document.body && (ae.tagName === "IFRAME" || ae.tagName === "WEBVIEW"))) {
+        if (ae && ae !== h && ae !== document.body && (ae.tagName === "IFRAME" || ae.tagName === "WEBVIEW")) {
           api.close();
+        }
+      }
+      if (api.isCpOpen && api.isCpOpen()) {
+        const ch = api.getCpHost();
+        if (!document.hasFocus() || (ae && ae !== ch && ae !== document.body && (ae.tagName === "IFRAME" || ae.tagName === "WEBVIEW"))) {
+          api.closeCp();
         }
       }
       if (api.isMainOpen() && document.hasFocus()) {
@@ -995,14 +1508,64 @@ function buildFloatingHostJs() {
     }, 150);
   }
 
+  function parseCssColorRgb(str) {
+    const s = String(str || "").trim();
+    if (!s || s === "transparent") return null;
+    if (s.startsWith("#")) {
+      const h = s.slice(1);
+      if (h.length === 3 || h.length === 4) {
+        return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
+      }
+      if (h.length === 6 || h.length === 8) {
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      }
+      return null;
+    }
+    const lp = s.indexOf("("), rp = s.indexOf(")");
+    if (lp >= 0 && rp > lp) {
+      const parts = s.slice(lp + 1, rp).split(",").map(v => parseFloat(v.trim()));
+      if (parts.length >= 4 && parts[3] === 0) return null;
+      if (parts.length >= 3 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Number.isFinite(parts[2])) {
+        return [Math.round(parts[0]), Math.round(parts[1]), Math.round(parts[2])];
+      }
+    }
+    return null;
+  }
+  function computeBandBg() {
+    let rgb = null;
+    try {
+      const wb = document.querySelector(".monaco-workbench") || document.body;
+      const wbStyle = wb ? getComputedStyle(wb) : null;
+      const candidates = [
+        wbStyle ? wbStyle.getPropertyValue("--vscode-editor-background") : "",
+        host ? getComputedStyle(host).backgroundColor : "",
+        wbStyle ? wbStyle.backgroundColor : "",
+      ];
+      for (const c of candidates) {
+        rgb = parseCssColorRgb(c);
+        if (rgb) break;
+      }
+    } catch (_) {}
+    const r = rgb ? rgb[0] : 255;
+    const g = rgb ? rgb[1] : 255;
+    const b = rgb ? rgb[2] : 255;
+    let gray;
+    if (r === g && g === b) {
+      gray = r < 128 ? Math.min(255, r + 20) : Math.max(0, r - 20);
+    } else {
+      gray = Math.max(0, Math.min(255, Math.round((r + g + b) / 3)));
+    }
+    return "rgb(" + gray + ", " + gray + ", " + gray + ")";
+  }
+
   let lastChartSig = "";
   window.__antiHelperFloatSync = (_unusedHtml, isOpen, payload) => {
     if (!host || !host.isConnected) buildUI();
-    hookStatusBarIcon();
     if (payload && payload.usage) {
       state.usage = payload.usage;
-      if (usageHoverOpen) renderUsageHover();
     }
+    hookStatusBarIcon();
+    if (usageHoverOpen) renderUsageHover();
     const acts = window.__antiHelperFloatActions.splice(0, window.__antiHelperFloatActions.length);
     const hasPendingClose = acts.some(a => a && a.type === "closePanel");
     const hasPendingLang = acts.findLast ? acts.findLast(a => a && a.type === "updateConfig" && a.key === "language") : null;
@@ -1013,6 +1576,7 @@ function buildFloatingHostJs() {
       visible = Boolean(isOpen);
     }
     if (visible && usageHoverOpen) closeUsageHover();
+    if (visible && colorPickerOpen) closeColorPicker();
     host.style.display = visible ? "block" : "none";
     if (!wasVisible && visible) {
       try { host.focus({ preventScroll: true }); } catch (_) {}
@@ -1038,6 +1602,7 @@ function buildFloatingHostJs() {
         state.turns ? state.turns.length : 0,
         state.calls ? state.calls.length : 0,
         state.turns && state.turns.length ? state.turns[state.turns.length - 1].n : 0,
+        computeBandBg(),
       ].join(":");
       if (sig !== lastChartSig) {
         lastChartSig = sig;

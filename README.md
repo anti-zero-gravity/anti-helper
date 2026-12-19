@@ -6,7 +6,7 @@
 
 An all-in-one utility extension for Antigravity IDE (v1.0.6).
 
-![Anti Helper Panel Overview](./clip.png)
+![Anti Helper Panel Overview](./clip.jpg)
 
 ---
 
@@ -41,7 +41,7 @@ An all-in-one utility extension for Antigravity IDE (v1.0.6).
 
 ## Quick Visual Guide (Reading the Panel)
 
-Using the screenshot (`clip.png`) above as a practical walkthrough:
+Using the screenshot (`clip.jpg`) above as a practical walkthrough:
 
 - **Spotting Quota Burn Rate & Server Round-Trips**:
   - In the default view (`Interval` ON + `Cost` mode), bars reflect effective token cost weights: **Cache = `1/20`**, **Input = `×1`**, and **Output = `×5`**.

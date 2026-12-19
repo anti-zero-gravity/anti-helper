@@ -2,7 +2,7 @@
 
 function buildComposerInjectedJs() {
   return `(() => {
-  const SCRIPT_VER = 131;
+  const SCRIPT_VER = 134;
   if (window.__antiHelperVer === SCRIPT_VER) return "already_mounted";
   if (window.__antiHelperTimer) {
     clearInterval(window.__antiHelperTimer);
@@ -212,10 +212,13 @@ function buildComposerInjectedJs() {
   const hookedSendBtns = new WeakSet();
   let globalSendingLock = false;
 
+  const SEND_BTN_SEL = 'button[aria-label="Send message"], button[aria-label^="Send"]';
+
   function getPaneKey(inp) {
+    const sideTag = (inp && inp.getAttribute("aria-label") === "Side question message") ? "side_" : "main_";
     const ed = inp && inp.__lexicalEditor;
-    if (ed && typeof ed.getKey === "function") return "lex_" + ed.getKey();
-    if (!fallbackKeys.has(inp)) fallbackKeys.set(inp, "inp_" + (++seq));
+    if (ed && typeof ed.getKey === "function") return sideTag + "lex_" + ed.getKey();
+    if (!fallbackKeys.has(inp)) fallbackKeys.set(inp, sideTag + "inp_" + (++seq));
     return fallbackKeys.get(inp);
   }
 
@@ -226,7 +229,7 @@ function buildComposerInjectedJs() {
     let cur = inp;
     for (let i = 0; i < 7 && cur; i++) {
       if (
-        cur.querySelector('button[aria-label="Send message"]') ||
+        cur.querySelector(SEND_BTN_SEL) ||
         cur.querySelector('button[aria-label^="Cancel"]')
       ) return cur;
       cur = cur.parentElement;
@@ -237,7 +240,7 @@ function buildComposerInjectedJs() {
   function getPaneControls(inp) {
     const root = findPaneRoot(inp);
     if (!root) return { sendBtn: null, cancelBtn: null, isIdle: false };
-    const sendBtn = root.querySelector('button[aria-label="Send message"]');
+    const sendBtn = root.querySelector(SEND_BTN_SEL);
     const cancelBtn = root.querySelector('button[aria-label^="Cancel"]');
     return { sendBtn, cancelBtn, isIdle: Boolean(sendBtn) && !cancelBtn };
   }
@@ -273,7 +276,7 @@ function buildComposerInjectedJs() {
     }
     // Fallback: locate via Send/Cancel button's toolbar container
     const sendOrCancel =
-      root.querySelector('button[aria-label="Send message"]') ||
+      root.querySelector(SEND_BTN_SEL) ||
       root.querySelector('button[aria-label^="Cancel"]');
     if (sendOrCancel && sendOrCancel.parentElement) {
       return sendOrCancel.parentElement;
@@ -402,16 +405,16 @@ function buildComposerInjectedJs() {
     const isEn = cfg.lang === "en";
     const dlg = document.createElement("div");
     dlg.className = "ah-app-dlg";
-    dlg.style.cssText = "position:fixed;z-index:999999;width:450px;max-width:94vw;max-height:calc(100vh - 16px);display:flex;flex-direction:column;background:#ffffff;color:#1e293b;border:1px solid rgba(148,163,184,0.65);border-radius:10px;box-shadow:0 10px 28px rgba(15,23,42,0.22);font-size:12px;line-height:1.5;overflow:hidden;user-select:none;";
+    dlg.style.cssText = "position:fixed;z-index:999999;width:450px;max-width:94vw;max-height:calc(100vh - 16px);display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#ffffff));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.65));border-radius:10px;box-shadow:0 10px 28px var(--vscode-widget-shadow,rgba(15,23,42,0.22));font-size:12px;line-height:1.5;overflow:hidden;user-select:none;";
 
     const head = document.createElement("div");
-    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:rgba(241,245,249,0.95);border-bottom:1px solid rgba(148,163,184,0.35);cursor:move;font-weight:700;flex-shrink:0;";
+    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.95)));border-bottom:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35));cursor:move;font-weight:700;flex-shrink:0;";
     const title = document.createElement("span");
     title.textContent = isEn ? "Send Initial Context" : "初期設定送信";
     const btnX = document.createElement("button");
     btnX.type = "button";
     btnX.textContent = "×";
-    btnX.style.cssText = "border:none;background:transparent;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:0 2px;";
+    btnX.style.cssText = "border:none;background:transparent;color:var(--vscode-descriptionForeground,#64748b);cursor:pointer;font-size:14px;line-height:1;padding:0 2px;";
     head.appendChild(title);
     head.appendChild(btnX);
 
@@ -457,7 +460,7 @@ function buildComposerInjectedJs() {
     ).filter((item) => item.label);
     const listMaxH = Math.max(120, window.innerHeight - (isInDotGemini ? 210 : 170));
     const listBox = document.createElement("div");
-    listBox.style.cssText = "padding:8px 10px;border:1px solid rgba(148,163,184,0.35);border-radius:7px;background:rgba(248,250,252,0.9);max-height:" + listMaxH + "px;overflow-y:auto;";
+    listBox.style.cssText = "padding:8px 10px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35));border-radius:7px;background:var(--vscode-editor-background,rgba(248,250,252,0.9));max-height:" + listMaxH + "px;overflow-y:auto;";
 
     const mcpChecks = {};
     const wsSkillChecks = {};
@@ -502,19 +505,19 @@ function buildComposerInjectedJs() {
     };
 
     const mcpTitle = document.createElement("div");
-    mcpTitle.style.cssText = "font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;";
+    mcpTitle.style.cssText = "font-size:11px;font-weight:700;color:var(--vscode-descriptionForeground,#475569);margin-bottom:4px;";
     mcpTitle.textContent = "MCP";
     listBox.appendChild(mcpTitle);
 
     if (mcpItems.length === 0) {
       const emptyMcp = document.createElement("div");
-      emptyMcp.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyMcp.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
       emptyMcp.textContent = isEn ? "(No MCP servers found)" : "（MCP 設定なし）";
       listBox.appendChild(emptyMcp);
     } else {
       for (const item of mcpItems) {
         const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = savedSel.mcps[item.name] === true;
@@ -530,20 +533,20 @@ function buildComposerInjectedJs() {
     }
 
     const wsTitle = document.createElement("div");
-    wsTitle.style.cssText = "font-size:11px;font-weight:700;color:#475569;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);margin-bottom:4px;";
+    wsTitle.style.cssText = "font-size:11px;font-weight:700;color:var(--vscode-descriptionForeground,#475569);margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));margin-bottom:4px;";
     wsTitle.textContent = isEn ? "Workspace Local Settings" : "ワークスペース内ローカル設定";
     listBox.appendChild(wsTitle);
 
     if (wsRuleItems.length === 0 && wsSkillItems.length === 0) {
       const emptyWs = document.createElement("div");
-      emptyWs.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyWs.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
       emptyWs.textContent = isEn ? "(No workspace local settings found)" : "（ワークスペース内ローカル設定なし）";
       listBox.appendChild(emptyWs);
     } else {
       for (const item of wsSkillItems) {
         const key = item.path || item.name;
         const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = savedSel.wsSkills[key] === true;
@@ -559,7 +562,7 @@ function buildComposerInjectedJs() {
       for (const item of wsRuleItems) {
         const key = item.path || item.label;
         const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;font-weight:600;color:#1e293b;";
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;font-weight:600;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = savedSel.wsRules[key] === true;
@@ -575,19 +578,19 @@ function buildComposerInjectedJs() {
     }
 
     const secTitle = document.createElement("div");
-    secTitle.style.cssText = "font-size:10px;font-weight:700;letter-spacing:-0.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);margin-bottom:4px;";
+    secTitle.style.cssText = "font-size:10px;font-weight:700;letter-spacing:-0.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--vscode-descriptionForeground,#475569);margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));margin-bottom:4px;";
     secTitle.textContent = isEn ? "Global settings below are copied by content (not path)" : "以下のグローバル設定ではpathではなく内容をコピー添付します";
     listBox.appendChild(secTitle);
 
     if (skillNames.length === 0 && globalRuleItems.length === 0) {
       const emptyEl = document.createElement("div");
-      emptyEl.style.cssText = "font-size:11px;color:#94a3b8;padding:2px 0 4px;";
+      emptyEl.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
       emptyEl.textContent = isEn ? "(No global skills/rules found)" : "（グローバルスキル・ルールなし）";
       listBox.appendChild(emptyEl);
     } else {
       for (const name of skillNames) {
         const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = savedSel.skills[name] === true;
@@ -603,7 +606,7 @@ function buildComposerInjectedJs() {
       for (const item of globalRuleItems) {
         const key = item.path || item.label;
         const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:#1e293b;";
+        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = savedSel.globalRules[key] === true;
@@ -619,7 +622,7 @@ function buildComposerInjectedJs() {
     }
 
     const geminiRow = document.createElement("label");
-    geminiRow.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.28);cursor:pointer;font-size:12px;font-weight:600;color:#1e293b;";
+    geminiRow.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));cursor:pointer;font-size:12px;font-weight:600;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
     const geminiCb = document.createElement("input");
     geminiCb.type = "checkbox";
     geminiCb.checked = savedSel.globalGemini === true;
@@ -633,7 +636,7 @@ function buildComposerInjectedJs() {
     body.appendChild(listBox);
 
     const p2 = document.createElement("div");
-    p2.style.cssText = "margin-top:6px;font-size:10px;line-height:1.4;letter-spacing:-0.1px;color:#64748b;";
+    p2.style.cssText = "margin-top:6px;font-size:10px;line-height:1.4;letter-spacing:-0.1px;color:var(--vscode-descriptionForeground,#64748b);";
     const p2Line1 = document.createElement("div");
     p2Line1.style.cssText = "white-space:nowrap;";
     p2Line1.textContent = isEn
@@ -665,9 +668,9 @@ function buildComposerInjectedJs() {
     }
 
     const foot = document.createElement("div");
-    foot.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid rgba(148,163,184,0.25);background:rgba(248,250,252,0.85);flex-shrink:0;";
+    foot.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.25));background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(248,250,252,0.85)));flex-shrink:0;";
     const footNote = document.createElement("div");
-    footNote.style.cssText = "font-size:10px;line-height:1.35;color:#64748b;text-align:left;";
+    footNote.style.cssText = "font-size:10px;line-height:1.35;color:var(--vscode-descriptionForeground,#64748b);text-align:left;";
     const footLine1 = document.createElement("div");
     footLine1.textContent = isEn
       ? "In a new chat, confirm Task mode and"
@@ -683,7 +686,7 @@ function buildComposerInjectedJs() {
     const btnNo = document.createElement("button");
     btnNo.type = "button";
     btnNo.textContent = isEn ? "Skip" : "スキップ";
-    btnNo.style.cssText = "padding:4px 12px;border-radius:6px;border:1px solid rgba(148,163,184,0.6);background:#ffffff;color:#334155;cursor:pointer;font-size:12px;";
+    btnNo.style.cssText = "padding:4px 12px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.6));background:var(--vscode-button-secondaryBackground,var(--vscode-editor-background,#ffffff));color:var(--vscode-button-secondaryForeground,var(--vscode-foreground,#334155));cursor:pointer;font-size:12px;";
     const btnYes = document.createElement("button");
     btnYes.type = "button";
     btnYes.textContent = isEn ? "Set" : "設定";
@@ -912,6 +915,15 @@ function buildComposerInjectedJs() {
     const inp = pane.inp;
     if (inp && !hookedInputs.has(inp)) {
       hookedInputs.add(inp);
+      let wasEmpty = !hasEditorContent(inp);
+      inp.addEventListener("input", () => {
+        if (!window.__antiHelperMounted || window.__antiHelperVer !== SCRIPT_VER) return;
+        const nowHas = hasEditorContent(inp);
+        if (wasEmpty && nowHas) {
+          pendingActions.push({ type: "quotaRefreshNow" });
+        }
+        wasEmpty = !nowHas;
+      });
       inp.addEventListener("keydown", (e) => {
         if (!window.__antiHelperMounted || window.__antiHelperVer !== SCRIPT_VER) return;
         if (e.isComposing || e.keyCode === 229) return;
@@ -921,6 +933,7 @@ function buildComposerInjectedJs() {
         if (!isSend) return;
         const cid = findCascadeIdForNode(inp);
         if (cid) lastFocusedCascadeId = cid;
+        pendingActions.push({ type: "quotaRefreshAfterSend" });
         interceptBeforeSend(pane, e);
       }, true);
     }
@@ -931,6 +944,7 @@ function buildComposerInjectedJs() {
         if (!window.__antiHelperMounted || window.__antiHelperVer !== SCRIPT_VER) return;
         const cid = findCascadeIdForNode(inp);
         if (cid) lastFocusedCascadeId = cid;
+        pendingActions.push({ type: "quotaRefreshAfterSend" });
         interceptBeforeSend(pane, e);
       }, true);
     }
@@ -1037,18 +1051,18 @@ function buildComposerInjectedJs() {
       // Create Dict Window (Left-aligned, auto-width, left scrollbar, left ×, right-aligned words)
       const dictWin = document.createElement("div");
       dictWin.className = "ah-dict-win";
-      dictWin.style.cssText = "display:none;align-self:flex-start;width:fit-content;min-width:max(15%,148px);max-width:100%;border:1px solid rgba(148,163,184,0.45);border-bottom:none;border-radius:8px 8px 0 0;background:rgba(248,250,252,0.97);color:#1e293b;font-size:12px;overflow:hidden;flex-direction:column;";
+      dictWin.style.cssText = "display:none;align-self:flex-start;width:fit-content;min-width:max(15%,148px);max-width:100%;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));border-bottom:none;border-radius:8px 8px 0 0;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,rgba(248,250,252,0.97)));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));font-size:12px;overflow:hidden;flex-direction:column;";
 
       const dictList = document.createElement("div");
       dictList.className = "ah-dict-list hide-bar";
       dictList.style.cssText = "padding:6px 8px;display:flex;flex-direction:column;gap:2px;";
 
       const dictInputRow = document.createElement("div");
-      dictInputRow.style.cssText = "border-top:1px solid rgba(148,163,184,0.35);padding:5px 8px;display:flex;align-items:center;gap:6px;background:rgba(241,245,249,0.9);";
+      dictInputRow.style.cssText = "border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35));padding:5px 8px;display:flex;align-items:center;gap:6px;background:var(--vscode-input-background,var(--vscode-sideBar-background,rgba(241,245,249,0.9)));";
       const dictOpenBtn = document.createElement("button");
       dictOpenBtn.type = "button";
       dictOpenBtn.title = "words.json を開く";
-      dictOpenBtn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:none;background:transparent;color:#94a3b8;cursor:pointer;flex-shrink:0;border-radius:3px;";
+      dictOpenBtn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:none;background:transparent;color:var(--vscode-descriptionForeground,#94a3b8);cursor:pointer;flex-shrink:0;border-radius:3px;";
       const openSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       openSvg.setAttribute("viewBox", "0 0 16 16");
       openSvg.setAttribute("width", "13");
@@ -1062,8 +1076,8 @@ function buildComposerInjectedJs() {
       openPath.setAttribute("d", "M2.5 4.5a1 1 0 0 1 1-1H6l1.2 1.5h5.3a1 1 0 0 1 1 1v1.2M2.5 4.5v7a1 1 0 0 0 1 1h9.2a1 1 0 0 0 1-.8l.8-4a1 1 0 0 0-1-1.2H4.2a1 1 0 0 0-1 .8L2.5 11.5");
       openSvg.appendChild(openPath);
       dictOpenBtn.appendChild(openSvg);
-      dictOpenBtn.addEventListener("mouseenter", () => { dictOpenBtn.style.color = "#475569"; });
-      dictOpenBtn.addEventListener("mouseleave", () => { dictOpenBtn.style.color = "#94a3b8"; });
+      dictOpenBtn.addEventListener("mouseenter", () => { dictOpenBtn.style.color = "var(--vscode-editor-foreground,#475569)"; });
+      dictOpenBtn.addEventListener("mouseleave", () => { dictOpenBtn.style.color = "var(--vscode-descriptionForeground,#94a3b8)"; });
       dictOpenBtn.addEventListener("mousedown", (e) => { e.preventDefault(); });
       dictOpenBtn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -1073,7 +1087,7 @@ function buildComposerInjectedJs() {
       const dictInput = document.createElement("input");
       dictInput.type = "text";
       dictInput.placeholder = "追加...";
-      dictInput.style.cssText = "flex:1;min-width:0;background:transparent;border:none;outline:none;font-size:12px;color:#1e293b;text-align:right;";
+      dictInput.style.cssText = "flex:1;min-width:0;background:transparent;border:none;outline:none;font-size:12px;color:var(--vscode-input-foreground,var(--vscode-editor-foreground,#1e293b));text-align:right;";
       const commitDictInput = () => {
         const v = dictInput.value.trim();
         if (v) {
@@ -1097,7 +1111,7 @@ function buildComposerInjectedJs() {
         commitDictInput();
       });
       const dictCount = document.createElement("span");
-      dictCount.style.cssText = "font-family:monospace;font-size:11px;color:#64748b;";
+      dictCount.style.cssText = "font-family:monospace;font-size:11px;color:var(--vscode-descriptionForeground,#64748b);";
       dictInputRow.appendChild(dictOpenBtn);
       dictInputRow.appendChild(dictInput);
       dictInputRow.appendChild(dictCount);
@@ -1108,7 +1122,7 @@ function buildComposerInjectedJs() {
       const thinkWin = document.createElement("div");
       thinkWin.className = "ah-think-win ah-no-sb";
       thinkWin.tabIndex = 0;
-      thinkWin.style.cssText = "display:none;width:100%;border:1px solid rgba(148,163,184,0.45);border-bottom:none;border-radius:8px 8px 0 0;background:rgba(248,250,252,0.97);color:#1e293b;font-size:12px;line-height:1.65;padding:10px 12px;";
+      thinkWin.style.cssText = "display:none;width:100%;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));border-bottom:none;border-radius:8px 8px 0 0;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,rgba(248,250,252,0.97)));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));font-size:12px;line-height:1.65;padding:10px 12px;";
       thinkWin.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
           e.preventDefault();
@@ -1123,10 +1137,10 @@ function buildComposerInjectedJs() {
       // Fixed Slim Split Bar (height 18px, Left 15% Dict | Center 70% Thinking | Right 15% Send Target Toggle)
       const splitBar = document.createElement("div");
       splitBar.className = "ah-split-bar";
-      splitBar.style.cssText = "width:100%;height:18px;margin-bottom:4px;display:flex;align-items:stretch;border:1px solid rgba(148,163,184,0.45);border-radius:6px;background:rgba(241,245,249,0.85);overflow:hidden;user-select:none;";
+      splitBar.style.cssText = "width:100%;height:18px;margin-bottom:4px;display:flex;align-items:stretch;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));border-radius:6px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.85)));overflow:hidden;user-select:none;";
 
       const dictZone = document.createElement("div");
-      dictZone.style.cssText = "width:15%;display:flex;align-items:center;justify-content:center;border-right:1px solid rgba(148,163,184,0.4);cursor:pointer;";
+      dictZone.style.cssText = "width:15%;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--vscode-widget-border,rgba(148,163,184,0.4));cursor:pointer;";
       dictZone.innerHTML = '<span style="width:16px;height:3px;border-radius:999px;background:#3b82f6;opacity:0.75;"></span>';
       dictZone.addEventListener("click", () => {
         if (pane.barMode !== "dict") {
@@ -1146,32 +1160,32 @@ function buildComposerInjectedJs() {
       });
 
       const thinkZone = document.createElement("div");
-      thinkZone.style.cssText = "flex:1;position:relative;display:flex;align-items:center;justify-content:center;border-right:1px solid rgba(148,163,184,0.4);cursor:pointer;padding:0 6px;";
+      thinkZone.style.cssText = "flex:1;position:relative;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--vscode-widget-border,rgba(148,163,184,0.4));cursor:pointer;padding:0 6px;";
 
       const thinkHandle = document.createElement("span");
-      thinkHandle.style.cssText = "width:40px;height:3px;border-radius:999px;background:#64748b;opacity:0.5;pointer-events:none;";
+      thinkHandle.style.cssText = "width:40px;height:3px;border-radius:999px;background:var(--vscode-descriptionForeground,#64748b);opacity:0.5;pointer-events:none;";
       thinkZone.appendChild(thinkHandle);
 
       const thinkCtrls = document.createElement("div");
       thinkCtrls.style.cssText = "display:none;position:absolute;right:4px;top:50%;transform:translateY(-50%);align-items:center;gap:4px;";
 
       const langSeg = document.createElement("div");
-      langSeg.style.cssText = "display:inline-flex;border:1px solid rgba(148,163,184,0.55);border-radius:4px;overflow:hidden;background:#fff;";
+      langSeg.style.cssText = "display:inline-flex;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.55));border-radius:4px;overflow:hidden;background:var(--vscode-input-background,var(--vscode-editor-background,#fff));";
       const btnOrig = document.createElement("button");
       btnOrig.type = "button";
       btnOrig.textContent = "原文";
-      btnOrig.style.cssText = "border:none;padding:1px 5px;font-size:10px;line-height:1.1;cursor:pointer;background:transparent;color:#475569;";
+      btnOrig.style.cssText = "border:none;padding:1px 5px;font-size:10px;line-height:1.1;cursor:pointer;background:transparent;color:var(--vscode-descriptionForeground,#475569);";
       const btnJa = document.createElement("button");
       btnJa.type = "button";
       btnJa.textContent = "訳文";
-      btnJa.style.cssText = "border:none;padding:1px 5px;font-size:10px;line-height:1.1;cursor:pointer;background:#3b82f6;color:#fff;";
+      btnJa.style.cssText = "border:none;padding:1px 5px;font-size:10px;line-height:1.1;cursor:pointer;background:var(--vscode-button-background,#3b82f6);color:var(--vscode-button-foreground,#fff);";
       langSeg.appendChild(btnOrig);
       langSeg.appendChild(btnJa);
 
       const btnCopy = document.createElement("button");
       btnCopy.type = "button";
       btnCopy.textContent = "コピー";
-      btnCopy.style.cssText = "border:1px solid rgba(148,163,184,0.55);border-radius:4px;padding:1px 6px;font-size:10px;line-height:1.1;cursor:pointer;background:#fff;color:#334155;";
+      btnCopy.style.cssText = "border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.55));border-radius:4px;padding:1px 6px;font-size:10px;line-height:1.1;cursor:pointer;background:var(--vscode-button-secondaryBackground,var(--vscode-editor-background,#fff));color:var(--vscode-button-secondaryForeground,var(--vscode-foreground,#334155));";
 
       thinkCtrls.appendChild(langSeg);
       thinkCtrls.appendChild(btnCopy);
@@ -1323,10 +1337,10 @@ function buildComposerInjectedJs() {
       }
       if (pane.btnOrig && pane.btnJa) {
         const isJa = pane.thinkLang !== "orig";
-        pane.btnOrig.style.background = isJa ? "transparent" : "#3b82f6";
-        pane.btnOrig.style.color = isJa ? "#475569" : "#ffffff";
-        pane.btnJa.style.background = isJa ? "#3b82f6" : "transparent";
-        pane.btnJa.style.color = isJa ? "#ffffff" : "#475569";
+        pane.btnOrig.style.background = isJa ? "transparent" : "var(--vscode-button-background,#3b82f6)";
+        pane.btnOrig.style.color = isJa ? "var(--vscode-descriptionForeground,#475569)" : "var(--vscode-button-foreground,#ffffff)";
+        pane.btnJa.style.background = isJa ? "var(--vscode-button-background,#3b82f6)" : "transparent";
+        pane.btnJa.style.color = isJa ? "var(--vscode-button-foreground,#ffffff)" : "var(--vscode-descriptionForeground,#475569)";
       }
     }
 
@@ -1352,7 +1366,7 @@ function buildComposerInjectedJs() {
         const rm = document.createElement("button");
         rm.type = "button";
         rm.textContent = "×";
-        rm.style.cssText = "border:none;background:transparent;color:#64748b;cursor:pointer;padding:0 2px;font-size:12px;";
+        rm.style.cssText = "border:none;background:transparent;color:var(--vscode-descriptionForeground,#64748b);cursor:pointer;padding:0 2px;font-size:12px;";
         rm.onclick = () => {
           workspaceWords = workspaceWords.filter(x => x !== w);
           pendingActions.push({ type: "removeWord", word: w });
@@ -1487,8 +1501,7 @@ function buildComposerInjectedJs() {
       }
 
       attachInputHooks(pane);
-      if (pane.isSide) continue;
-      renderSplitBar(pane);
+      if (!pane.isSide) renderSplitBar(pane);
 
       const bar = findToolbar(inp);
       if (bar) {
@@ -1496,7 +1509,7 @@ function buildComposerInjectedJs() {
           const tb = document.createElement("button");
           tb.type = "button";
           tb.className = "ah-timer-btn";
-          tb.style.cssText = "font-size:11px;line-height:1;padding:4px 7px;margin-left:6px;border-radius:6px;border:1px solid rgba(148,163,184,0.45);background:rgba(248,250,252,0.9);color:#1e293b;cursor:pointer;font-family:monospace;white-space:nowrap;";
+          tb.style.cssText = "font-size:11px;line-height:1;padding:4px 7px;margin-left:6px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));background:var(--vscode-editorWidget-background,rgba(248,250,252,0.9));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));cursor:pointer;font-family:monospace;white-space:nowrap;";
           tb.addEventListener("mousedown", e => e.preventDefault());
           tb.addEventListener("click", (e) => {
             e.preventDefault(); e.stopPropagation();
@@ -1516,7 +1529,7 @@ function buildComposerInjectedJs() {
           const sb = document.createElement("button");
           sb.type = "button";
           sb.className = "ah-sound-btn";
-          sb.style.cssText = "font-size:11px;line-height:1;padding:4px 6px;margin-left:4px;border-radius:6px;border:1px solid rgba(148,163,184,0.45);background:rgba(248,250,252,0.9);cursor:pointer;";
+          sb.style.cssText = "font-size:11px;line-height:1;padding:4px 6px;margin-left:4px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));background:var(--vscode-editorWidget-background,rgba(248,250,252,0.9));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));cursor:pointer;";
           sb.addEventListener("mousedown", e => e.preventDefault());
           sb.addEventListener("click", (e) => {
             e.preventDefault(); e.stopPropagation();
@@ -1609,7 +1622,6 @@ function buildComposerInjectedJs() {
     let shouldWarnSound = false;
 
     for (const pane of panes.values()) {
-      if (pane.isSide) continue;
       const ctrls = getPaneControls(pane.inp);
       if (!cfg.showTimer || !pane.timerEnabled || !ctrls.isIdle) {
         if (!pane.isSending) pane.elapsedSec = 0;
@@ -1635,9 +1647,11 @@ function buildComposerInjectedJs() {
         }
         updatePaneUI(pane);
       }
-      updateAppSendZone(pane);
-      if (pane.barMode !== "none") {
-        updateSplitBarPanels(pane, false);
+      if (!pane.isSide) {
+        updateAppSendZone(pane);
+        if (pane.barMode !== "none") {
+          updateSplitBarPanels(pane, false);
+        }
       }
     }
 

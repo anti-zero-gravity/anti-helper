@@ -345,6 +345,22 @@ function extractUsageFromResponses(quotaSummary, userStatus) {
     gemini5h: null,
     claudeWeekly: null,
     claude5h: null,
+    geminiWeeklyReset: null,
+    gemini5hReset: null,
+    claudeWeeklyReset: null,
+    claude5hReset: null,
+  };
+
+  const applyBucket = (pctKey, resetKey, pct, resetRaw) => {
+    const rt = typeof resetRaw === "string" && resetRaw.trim() ? resetRaw.trim() : null;
+    if (result[pctKey] === null || pct < result[pctKey]) {
+      result[pctKey] = pct;
+      if (rt) result[resetKey] = rt;
+    } else if (pct === result[pctKey] && rt && !result[resetKey]) {
+      result[resetKey] = rt;
+    } else if (rt && !result[resetKey]) {
+      result[resetKey] = rt;
+    }
   };
 
   const summaryPayload =
@@ -387,11 +403,11 @@ function extractUsageFromResponses(quotaSummary, userStatus) {
       const winType = classifyBucketWindow(b, nowMs);
 
       if (isGemini) {
-        if (winType === "weekly") result.geminiWeekly = minPct(result.geminiWeekly, pct);
-        else if (winType === "5h") result.gemini5h = minPct(result.gemini5h, pct);
+        if (winType === "weekly") applyBucket("geminiWeekly", "geminiWeeklyReset", pct, resetRaw);
+        else if (winType === "5h") applyBucket("gemini5h", "gemini5hReset", pct, resetRaw);
       } else if (isClaude) {
-        if (winType === "weekly") result.claudeWeekly = minPct(result.claudeWeekly, pct);
-        else if (winType === "5h") result.claude5h = minPct(result.claude5h, pct);
+        if (winType === "weekly") applyBucket("claudeWeekly", "claudeWeeklyReset", pct, resetRaw);
+        else if (winType === "5h") applyBucket("claude5h", "claude5hReset", pct, resetRaw);
       }
     }
   }
@@ -412,23 +428,20 @@ function extractUsageFromResponses(quotaSummary, userStatus) {
     Array.isArray(statusPayload.userStatus.cascadeModelConfigData.clientModelConfigs)
   ) {
     const configs = statusPayload.userStatus.cascadeModelConfigData.clientModelConfigs;
-    let minGemini = null;
-    let minClaude = null;
     for (const m of configs) {
       const label = String(m.label || "").toLowerCase();
       const qi = m.quotaInfo || m.quota_info;
       if (!qi) continue;
-      const frac = resolveRemainingFraction(qi, qi.resetTime || qi.reset_time, nowMs);
+      const resetRaw = qi.resetTime || qi.reset_time;
+      const frac = resolveRemainingFraction(qi, resetRaw, nowMs);
       if (frac === undefined) continue;
       const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
       if (label.includes("gemini") || label.includes("carbon") || label.includes("argon")) {
-        minGemini = minPct(minGemini, pct);
+        applyBucket("gemini5h", "gemini5hReset", pct, resetRaw);
       } else if (label.includes("claude") || label.includes("gpt")) {
-        minClaude = minPct(minClaude, pct);
+        applyBucket("claude5h", "claude5hReset", pct, resetRaw);
       }
     }
-    if (minGemini !== null) result.gemini5h = minGemini;
-    if (minClaude !== null) result.claude5h = minClaude;
   }
 
   return result;
@@ -442,15 +455,18 @@ class QuotaClient {
     this.connWorkspace = null;
     this.timer = null;
     this.quickTimer = null;
+    this.afterSendTimers = [];
     this.fetching = false;
     this.lastFetchAt = 0;
     this.consecutiveErrors = 0;
   }
 
-  start(intervalMs = 30000) {
+  start(intervalMs = 0) {
     this.stop();
     this.poll();
-    this.timer = setInterval(() => { this.poll(); }, intervalMs);
+    if (intervalMs > 0) {
+      this.timer = setInterval(() => { this.poll(); }, intervalMs);
+    }
   }
 
   stop() {
@@ -462,9 +478,11 @@ class QuotaClient {
       clearTimeout(this.quickTimer);
       this.quickTimer = null;
     }
+    for (const t of this.afterSendTimers) clearTimeout(t);
+    this.afterSendTimers = [];
   }
 
-  triggerRefresh(delayMs = 2000, minCooldownMs = 8000) {
+  triggerRefresh(delayMs = 0, minCooldownMs = 3000) {
     if (this.quickTimer) return;
     const elapsed = Date.now() - this.lastFetchAt;
     const wait = Math.max(delayMs, elapsed < minCooldownMs ? minCooldownMs - elapsed : 0);
@@ -472,6 +490,22 @@ class QuotaClient {
       this.quickTimer = null;
       this.poll();
     }, wait);
+  }
+
+  cancelAfterSend() {
+    for (const t of this.afterSendTimers) clearTimeout(t);
+    this.afterSendTimers = [];
+  }
+
+  scheduleAfterSend(delaysMs = [20000, 60000]) {
+    this.cancelAfterSend();
+    for (const ms of delaysMs) {
+      const id = setTimeout(() => {
+        this.afterSendTimers = this.afterSendTimers.filter((x) => x !== id);
+        this.poll();
+      }, ms);
+      this.afterSendTimers.push(id);
+    }
   }
 
   async fetchOnce() {
