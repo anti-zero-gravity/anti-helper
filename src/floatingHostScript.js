@@ -1,10 +1,13 @@
 "use strict";
 
+const FLOAT_HOST_VER = 51;
+
 function buildFloatingHostJs() {
   return `(() => {
-  const HOST_VER = 47;
-  if (Number(window.__antiHelperFloatVer || 0) >= HOST_VER) return "already_mounted";
-  window.__antiHelperFloatVer = HOST_VER;
+  const HOST_VER = ${FLOAT_HOST_VER};
+  const vsApi = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
+  if (!vsApi && Number(window.__antiHelperFloatVer || 0) >= HOST_VER) return "already_mounted";
+  if (!vsApi) window.__antiHelperFloatVer = HOST_VER;
 
   const prevFrame = document.getElementById("anti-helper-float-frame");
   if (prevFrame) prevFrame.remove();
@@ -76,11 +79,18 @@ function buildFloatingHostJs() {
 
   function t(k) { return (I18N[state.lang] && I18N[state.lang][k]) || k; }
   function post(msg) {
+    if (vsApi) {
+      vsApi.postMessage(msg);
+      return;
+    }
     if (msg && msg.type === "closePanel") {
       visible = false;
       if (host) host.style.display = "none";
     }
     window.__antiHelperFloatActions.push(msg);
+  }
+  function getShortcutCmd() {
+    return '"' + (state.ideExePath || "Antigravity IDE.exe") + '" --remote-debugging-port=' + ((state.cfg && state.cfg.port) || 9222);
   }
   function fmtMSS(sec) {
     const s = Math.max(0, Math.round(sec));
@@ -96,12 +106,11 @@ function buildFloatingHostJs() {
     if (m.includes("carbon")) return "carbon";
     return "";
   }
-  function modelBandBg(model) {
-    const g = modelGroup(model);
-    if (g === "hydro") return "rgba(56, 189, 248, 0.25)";
-    if (g === "neon") return "rgba(34, 197, 94, 0.25)";
-    if (g === "carbon") return "rgba(239, 68, 68, 0.25)";
-    return "transparent";
+  function bindTip(node, onShow, onlySelf) {
+    const h = (e) => { if (!onlySelf || e.target === node) onShow(e); };
+    node.addEventListener("mouseenter", h);
+    node.addEventListener("mousemove", h);
+    node.addEventListener("mouseleave", hideTip);
   }
 
   function el(tag, cls, text) {
@@ -186,11 +195,12 @@ function buildFloatingHostJs() {
     host = document.createElement("div");
     host.id = "anti-helper-float-host";
     host.tabIndex = -1;
-    host.style.cssText =
-      "display:none;position:fixed;bottom:26px;right:12px;" +
-      "width:min(980px,calc(100vw - 24px));max-height:calc(100vh - 48px);" +
-      "z-index:99999;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.55));border-radius:10px;" +
-      "box-shadow:0 12px 32px var(--vscode-widget-shadow,rgba(0,0,0,0.28));background:var(--vscode-editor-background,#ffffff);overflow:hidden;outline:none;";
+    host.style.cssText = vsApi
+      ? "display:block;position:fixed;inset:0;width:100%;height:100%;background:var(--vscode-editor-background,#ffffff);overflow:hidden;outline:none;"
+      : "display:none;position:fixed;bottom:26px;right:12px;" +
+        "width:min(980px,calc(100vw - 24px));max-height:calc(100vh - 48px);" +
+        "z-index:99999;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.55));border-radius:10px;" +
+        "box-shadow:0 12px 32px var(--vscode-widget-shadow,rgba(0,0,0,0.28));background:var(--vscode-editor-background,#ffffff);overflow:hidden;outline:none;";
     root = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");
@@ -208,7 +218,7 @@ function buildFloatingHostJs() {
         font-family: "Segoe UI", system-ui, sans-serif; font-size: 12px; color: var(--fg);
       }
       * { box-sizing: border-box; }
-      .wrap { display: flex; flex-direction: column; max-height: calc(100vh - 50px); background: var(--bg); }
+      .wrap { display: flex; flex-direction: column; max-height: \${vsApi ? "100vh" : "calc(100vh - 50px)"}; background: var(--bg); }
       .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
       .muted { color: var(--muted); }
       main { padding: 4px 10px 4px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
@@ -246,6 +256,8 @@ function buildFloatingHostJs() {
       .set-grp label { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; }
       .set-sep { width: 1px; height: 12px; background: var(--border); flex-shrink: 0; }
       select, input[type="number"], input[type="text"] { background: var(--input-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 0px 4px; height: 18px; font-size: 10.5px; outline: none; }
+      .shortcut-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
+      .shortcut-input { flex: 1; min-width: 0; }
       .prompt-viewer { display: none; border-top: 1px solid var(--border); background: var(--bg); padding: 6px 10px; }
       .prompt-viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
       .prompt-viewer-body { max-height: 140px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; user-select: text; }
@@ -288,13 +300,10 @@ function buildFloatingHostJs() {
 
     const pPort = el("div", "set-grp");
     ui.btnPortCopy = el("button", "btn", "ポート番号"); ui.btnPortCopy.type = "button";
-    const getShortcutCmd = () => '"' + (state.ideExePath || "Antigravity IDE.exe") + '" --remote-debugging-port=' + ((state.cfg && state.cfg.port) || 9222);
     const getPortTip = () => state.lang === "en"
       ? ("Copy shortcut to clipboard " + getShortcutCmd())
       : ("クリップボードにショートカットをコピー " + getShortcutCmd());
-    ui.btnPortCopy.addEventListener("mouseenter", e => showTip(getPortTip(), e));
-    ui.btnPortCopy.addEventListener("mousemove", e => showTip(getPortTip(), e));
-    ui.btnPortCopy.addEventListener("mouseleave", hideTip);
+    bindTip(ui.btnPortCopy, e => showTip(getPortTip(), e));
     ui.btnPortCopy.onclick = () => {
       post({ type: "copyText", text: getShortcutCmd() });
       ui.btnPortCopy.textContent = t("btnCopied");
@@ -500,15 +509,29 @@ function buildFloatingHostJs() {
 
     tokCard.append(ch, cw, ui.promptViewer);
 
-    main.append(setBar, tokCard);
+    if (vsApi) {
+      const scRow = el("div", "shortcut-row");
+      ui.inShortcut = el("input", "shortcut-input mono");
+      ui.inShortcut.type = "text";
+      ui.inShortcut.readOnly = true;
+      ui.btnCopyShortcut = el("button", "btn", "コピー");
+      ui.btnCopyShortcut.type = "button";
+      ui.btnCopyShortcut.onclick = () => {
+        post({ type: "copyText", text: ui.inShortcut.value });
+        ui.btnCopyShortcut.textContent = t("btnCopied");
+        setTimeout(() => { ui.btnCopyShortcut.textContent = t("btnCopy"); }, 1000);
+      };
+      scRow.append(ui.inShortcut, ui.btnCopyShortcut);
+      main.append(setBar, scRow, tokCard);
+    } else {
+      main.append(setBar, tokCard);
+    }
 
     // Bottom Footer: Full-Left Close Bar | Right Title + Status
     const footer = el("footer");
     const btnCloseBar = el("button", "spacebar-close"); btnCloseBar.type = "button";
     btnCloseBar.appendChild(el("span", "spacebar-pill"));
-    btnCloseBar.addEventListener("mouseenter", e => showTip("close", e));
-    btnCloseBar.addEventListener("mousemove", e => showTip("close", e));
-    btnCloseBar.addEventListener("mouseleave", hideTip);
+    bindTip(btnCloseBar, e => showTip("close", e));
     btnCloseBar.onclick = () => post({ type: "closePanel" });
 
     const fRight = el("div", "brand-right");
@@ -562,6 +585,10 @@ function buildFloatingHostJs() {
     ui.selVol.value = String(c.volume || 100);
     ui.chkGuardIn.checked = Boolean(c.guardInput);
     ui.chkGuardOut.checked = Boolean(c.guardOutput);
+    if (ui.inShortcut) ui.inShortcut.value = getShortcutCmd();
+    if (ui.btnCopyShortcut && ui.btnCopyShortcut.textContent !== t("btnCopied")) {
+      ui.btnCopyShortcut.textContent = t("btnCopy");
+    }
   }
 
   function renderChart() {
@@ -625,27 +652,27 @@ function buildFloatingHostJs() {
       cur.items.push({ item, gIdx: idx });
     });
 
+    const appendGap = (parentEl, heightPx, gapSec, prevItem, nextItem, prevN) => {
+      const gPx = gapToPx(gapSec);
+      if (gPx <= 0) return;
+      const gapModel = (nextItem && nextItem.model) || (prevItem && prevItem.model) || "";
+      const gEl = el("div", "gap-col");
+      gEl.style.cssText = "width:" + gPx + "px;height:" + heightPx + "px;";
+      const gTxt = (gapModel ? ("[" + gapModel + "]" + String.fromCharCode(10)) : "") + "#" + prevN + "→#" + nextItem.n + "  " + fmtMSS(gapSec);
+      bindTip(gEl, e => showTip(gTxt, e));
+      parentEl.appendChild(gEl);
+
+      const sameModel = prevItem && nextItem && modelGroup(prevItem.model) && modelGroup(prevItem.model) === modelGroup(nextItem.model);
+      const gLbl = el("div");
+      gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:transparent;";
+      if (sameModel && nextItem.model) gLbl.dataset.model = nextItem.model;
+      ui.chartLabels.appendChild(gLbl);
+    };
+
     cycles.forEach((cy, cIdx) => {
       if (chartMode === "time" && cIdx > 0 && cy.flushGap > 0) {
-        const gPx = gapToPx(cy.flushGap);
-        if (gPx > 0) {
-          const first = cy.items[0].item;
-          const prevCyItem = cycles[cIdx - 1].items[cycles[cIdx - 1].items.length - 1].item;
-          const gapModel = first.model || (prevCyItem && prevCyItem.model) || "";
-          const gEl = el("div", "gap-col");
-          gEl.style.cssText = "width:" + gPx + "px;height:" + STAGE_H + "px;";
-          const gTxt = (gapModel ? ("[" + gapModel + "]" + String.fromCharCode(10)) : "") + "#" + cy.prevN + "→#" + first.n + "  " + fmtMSS(cy.flushGap);
-          gEl.addEventListener("mouseenter", e => showTip(gTxt, e));
-          gEl.addEventListener("mousemove", e => showTip(gTxt, e));
-          gEl.addEventListener("mouseleave", hideTip);
-          ui.chartStage.appendChild(gEl);
-
-          const sameModel = modelGroup(prevCyItem.model) && modelGroup(prevCyItem.model) === modelGroup(first.model);
-          const gLbl = el("div");
-          gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:transparent;";
-          if (sameModel && first.model) gLbl.dataset.model = first.model;
-          ui.chartLabels.appendChild(gLbl);
-        }
+        const prevCyItem = cycles[cIdx - 1].items[cycles[cIdx - 1].items.length - 1].item;
+        appendGap(ui.chartStage, STAGE_H, cy.flushGap, prevCyItem, cy.items[0].item, cy.prevN);
       }
 
       let durSec = 0;
@@ -667,31 +694,13 @@ function buildFloatingHostJs() {
         band.appendChild(el("div", "band-dur mono", durLabel));
       }
       const bandTip = t("legLife") + " " + durLabel;
-      band.addEventListener("mouseenter", e => { if (e.target === band) showTip(bandTip, e); });
-      band.addEventListener("mousemove", e => { if (e.target === band) showTip(bandTip, e); });
-      band.addEventListener("mouseleave", hideTip);
+      bindTip(band, e => showTip(bandTip, e), true);
 
       cy.items.forEach(({ item, gIdx }, li) => {
         if (chartMode === "time" && li > 0) {
           const prev = cy.items[li - 1].item;
-          const isSameTurn = useCalls && prev.n === item.n;
-          const gSec = Math.max(0, item.gapSec || 0);
-          const gPx = isSameTurn ? 0 : gapToPx(gSec);
-          if (gPx > 0) {
-            const gapModel = item.model || prev.model || "";
-            const gEl = el("div", "gap-col");
-            gEl.style.cssText = "width:" + gPx + "px;height:" + BAR_H + "px;";
-            const gTxt = (gapModel ? ("[" + gapModel + "]" + String.fromCharCode(10)) : "") + "#" + prev.n + "→#" + item.n + "  " + fmtMSS(gSec);
-            gEl.addEventListener("mouseenter", e => showTip(gTxt, e));
-            gEl.addEventListener("mousemove", e => showTip(gTxt, e));
-            gEl.addEventListener("mouseleave", hideTip);
-            band.appendChild(gEl);
-
-            const sameModel = modelGroup(prev.model) && modelGroup(prev.model) === modelGroup(item.model);
-            const gLbl = el("div");
-            gLbl.style.cssText = "flex-shrink:0;width:" + gPx + "px;height:10px;background:transparent;";
-            if (sameModel && item.model) gLbl.dataset.model = item.model;
-            ui.chartLabels.appendChild(gLbl);
+          if (!(useCalls && prev.n === item.n)) {
+            appendGap(band, BAR_H, Math.max(0, item.gapSec || 0), prev, item, prev.n);
           }
         }
 
@@ -753,9 +762,7 @@ function buildFloatingHostJs() {
         const promptFlat = item.prompt ? item.prompt.replace(/\\s+/g, " ").trim() : "";
         const toolItems = (useCalls && item.sub > 1 && Array.isArray(item.toolItems)) ? item.toolItems : null;
         const toolsFlat = (useCalls && item.sub > 1 && item.tools) ? item.tools : "";
-        col.addEventListener("mouseenter", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
-        col.addEventListener("mousemove", e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
-        col.addEventListener("mouseleave", hideTip);
+        bindTip(col, e => showTip(bTxt, e, promptFlat, toolItems, toolsFlat));
         col.addEventListener("click", e => {
           if (dragged) { dragged = false; return; }
           e.stopPropagation();
@@ -817,9 +824,9 @@ function buildFloatingHostJs() {
       .uh-lbl { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 8.5px; line-height: 1; color: #ffffff; text-shadow: 0 0 2px rgba(0,0,0,0.75); font-weight: 600; z-index: 3; pointer-events: none; }
       .uh-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; font-size: 10px; line-height: 1.3; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground, #475569)); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
       .uh-tbl { display: grid; grid-template-columns: auto auto auto auto auto auto auto auto auto auto auto; align-items: baseline; row-gap: 1px; }
-      .uh-k { text-align: right; font-weight: 500; white-space: nowrap; }
-      .uh-c { padding: 0 2px 0 1px; }
-      .uh-num { font-family: "Arial Black", "Segoe UI Black", "Verdana", sans-serif; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; letter-spacing: 0.02em; }
+      .uh-k { text-align: right; font-size: 9.5px; font-weight: 400; opacity: 0.9; white-space: nowrap; }
+      .uh-c { font-size: 9.5px; font-weight: 400; opacity: 0.9; padding: 0 2px 0 1px; }
+      .uh-num { font-family: "BIZ UDPGothic", "BIZ UDPゴシック", "BIZ UDGothic", sans-serif; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; letter-spacing: 0.02em; }
       .uh-pct { font-size: 9.5px; }
       .uh-left { font-size: 9.5px; padding: 0 4px; opacity: 0.85; }
       .uh-u { font-size: 9.5px; padding-right: 3px; opacity: 0.9; }
@@ -926,19 +933,6 @@ function buildFloatingHostJs() {
       b: Math.round((b1 + m) * 255),
     };
   }
-  function formatResetShort(isoStr) {
-    if (!isoStr || typeof isoStr !== "string") return "";
-    const ms = Date.parse(isoStr);
-    if (!Number.isFinite(ms)) return "";
-    const diffMs = ms - Date.now();
-    if (diffMs <= 0) return "0h0m";
-    const totalMin = Math.floor(diffMs / 60000);
-    const d = Math.floor(totalMin / 1440);
-    const h = Math.floor((totalMin % 1440) / 60);
-    const m = totalMin % 60;
-    if (d > 0) return d + "d" + h + "h";
-    return h + "h" + m + "m";
-  }
   function parseResetParts(isoStr) {
     if (!isoStr || typeof isoStr !== "string") return null;
     const ms = Date.parse(isoStr);
@@ -951,6 +945,11 @@ function buildFloatingHostJs() {
       h: Math.floor((totalMin % 1440) / 60),
       m: totalMin % 60,
     };
+  }
+  function formatResetShort(isoStr) {
+    const p = parseResetParts(isoStr);
+    if (!p) return "";
+    return p.d > 0 ? (p.d + "d" + p.h + "h") : (p.h + "h" + p.m + "m");
   }
 
   const sbBarMap = new Map();
@@ -1311,6 +1310,18 @@ function buildFloatingHostJs() {
     });
   }
 
+  function positionAboveAnchor(targetHost, anchorEl, fallbackW) {
+    if (!anchorEl || typeof anchorEl.getBoundingClientRect !== "function") return;
+    const r = anchorEl.getBoundingClientRect();
+    const w = fallbackW || targetHost.offsetWidth || 300;
+    let left = r.left + r.width / 2 - w / 2;
+    left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+    const bottom = Math.max(26, window.innerHeight - r.top + 6);
+    targetHost.style.left = Math.round(left) + "px";
+    targetHost.style.right = "auto";
+    targetHost.style.bottom = Math.round(bottom) + "px";
+  }
+
   function openColorPickerAt(anchorEl) {
     if (usageHoverOpen) closeUsageHover();
     if (visible) closeMainPanel();
@@ -1318,16 +1329,7 @@ function buildFloatingHostJs() {
     cpUI.loadSlotIntoPicker();
     colorPickerOpen = true;
     colorPickerHost.style.display = "block";
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
-      const r = anchorEl.getBoundingClientRect();
-      const w = 380;
-      let left = r.left + r.width / 2 - w / 2;
-      left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
-      const bottom = Math.max(26, window.innerHeight - r.top + 6);
-      colorPickerHost.style.left = Math.round(left) + "px";
-      colorPickerHost.style.right = "auto";
-      colorPickerHost.style.bottom = Math.round(bottom) + "px";
-    }
+    positionAboveAnchor(colorPickerHost, anchorEl, 380);
     try { colorPickerHost.focus({ preventScroll: true }); } catch (_) {}
   }
 
@@ -1343,16 +1345,7 @@ function buildFloatingHostJs() {
     usageHoverOpen = true;
     post({ type: "refreshUsage" });
     usageHoverHost.style.display = "block";
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
-      const r = anchorEl.getBoundingClientRect();
-      const w = usageHoverHost.offsetWidth || 300;
-      let left = r.left + r.width / 2 - w / 2;
-      left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
-      const bottom = Math.max(26, window.innerHeight - r.top + 6);
-      usageHoverHost.style.left = Math.round(left) + "px";
-      usageHoverHost.style.right = "auto";
-      usageHoverHost.style.bottom = Math.round(bottom) + "px";
-    }
+    positionAboveAnchor(usageHoverHost, anchorEl, 0);
     try { usageHoverHost.focus({ preventScroll: true }); } catch (_) {}
   }
 
@@ -1559,22 +1552,18 @@ function buildFloatingHostJs() {
   }
 
   let lastChartSig = "";
-  window.__antiHelperFloatSync = (_unusedHtml, isOpen, payload) => {
+  window.__antiHelperFloatSync = (isOpen, payload) => {
     if (!host || !host.isConnected) buildUI();
     if (payload && payload.usage) {
       state.usage = payload.usage;
     }
-    hookStatusBarIcon();
+    if (!vsApi) hookStatusBarIcon();
     if (usageHoverOpen) renderUsageHover();
     const acts = window.__antiHelperFloatActions.splice(0, window.__antiHelperFloatActions.length);
     const hasPendingClose = acts.some(a => a && a.type === "closePanel");
     const hasPendingLang = acts.findLast ? acts.findLast(a => a && a.type === "updateConfig" && a.key === "language") : null;
     const wasVisible = visible;
-    if (hasPendingClose) {
-      visible = false;
-    } else {
-      visible = Boolean(isOpen);
-    }
+    visible = vsApi ? true : (hasPendingClose ? false : Boolean(isOpen));
     if (visible && usageHoverOpen) closeUsageHover();
     if (visible && colorPickerOpen) closeColorPicker();
     host.style.display = visible ? "block" : "none";
@@ -1604,7 +1593,7 @@ function buildFloatingHostJs() {
         state.turns && state.turns.length ? state.turns[state.turns.length - 1].n : 0,
         computeBandBg(),
       ].join(":");
-      if (sig !== lastChartSig) {
+      if (!wasVisible || sig !== lastChartSig) {
         lastChartSig = sig;
         renderChart();
       }
@@ -1612,8 +1601,17 @@ function buildFloatingHostJs() {
     return { visible, actions: acts };
   };
 
+  if (vsApi) {
+    window.addEventListener("message", (e) => {
+      const m = e && e.data;
+      if (m && m.type === "state") window.__antiHelperFloatSync(true, m.payload);
+    });
+    window.__antiHelperFloatSync(true, null);
+    vsApi.postMessage({ type: "ready" });
+  }
+
   return "mounted";
 })();`;
 }
 
-module.exports = { buildFloatingHostJs };
+module.exports = { buildFloatingHostJs, FLOAT_HOST_VER };

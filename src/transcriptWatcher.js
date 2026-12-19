@@ -288,6 +288,18 @@ class TranscriptWatcher {
     };
   }
 
+  _unchanged(pathOverride = this.lastPath) {
+    return {
+      changed: false,
+      turns: this.turns,
+      calls: this.calls,
+      thinking: this.thinking,
+      path: pathOverride,
+      convId: this.convId,
+      rev: this.rev,
+    };
+  }
+
   poll(words, delimiter, preferredConvId, wsRoot = null) {
     const normConvId =
       typeof preferredConvId === "string" && preferredConvId.trim()
@@ -307,15 +319,7 @@ class TranscriptWatcher {
       if (wsRoot && this.lastPath !== null) {
         return this._resetToEmpty(null);
       }
-      return {
-        changed: false,
-        turns: this.turns,
-        calls: this.calls,
-        thinking: this.thinking,
-        path: null,
-        convId: this.convId,
-        rev: this.rev,
-      };
+      return this._unchanged(null);
     }
 
     const resolvedConvId = found.convId || normConvId || extractConvIdFromPath(found.path);
@@ -323,15 +327,7 @@ class TranscriptWatcher {
     try {
       size = typeof found.size === "number" ? found.size : fs.statSync(found.path).size;
     } catch (_) {
-      return {
-        changed: false,
-        turns: this.turns,
-        calls: this.calls,
-        thinking: this.thinking,
-        path: this.lastPath,
-        convId: this.convId,
-        rev: this.rev,
-      };
+      return this._unchanged();
     }
 
     if (
@@ -340,15 +336,7 @@ class TranscriptWatcher {
       size === this.lastSize &&
       resolvedConvId === this.convId
     ) {
-      return {
-        changed: false,
-        turns: this.turns,
-        calls: this.calls,
-        thinking: this.thinking,
-        path: this.lastPath,
-        convId: this.convId,
-        rev: this.rev,
-      };
+      return this._unchanged();
     }
 
     this.convId = resolvedConvId;
@@ -368,15 +356,7 @@ class TranscriptWatcher {
     try {
       raw = fs.readFileSync(found.path, "utf8");
     } catch (_) {
-      return {
-        changed: false,
-        turns: this.turns,
-        calls: this.calls,
-        thinking: this.thinking,
-        path: this.lastPath,
-        convId: this.convId,
-        rev: this.rev,
-      };
+      return this._unchanged();
     }
 
     let curTurn = null;
@@ -598,7 +578,5 @@ class TranscriptWatcher {
 
 module.exports = {
   TranscriptWatcher,
-  findTranscriptByConvId,
-  findLatestTranscript,
-  decodeMaskedText,
+  getCandidateBrainDirs,
 };

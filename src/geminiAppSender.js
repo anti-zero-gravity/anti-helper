@@ -164,36 +164,41 @@ function listGlobalRuleFiles(homeDir) {
   return results;
 }
 
+function getGlobalConfigPaths(homeDir = os.homedir()) {
+  return {
+    homeDir,
+    globalGeminiMd: path.join(homeDir, ".gemini", "GEMINI.md"),
+    globalSkillsDir: path.join(homeDir, ".gemini", "config", "skills"),
+    globalMcpConfig: path.join(homeDir, ".gemini", "config", "mcp_config.json"),
+  };
+}
+
+function listGlobalSkillNames(globalSkillsDir) {
+  const skills = [];
+  try {
+    if (!fs.existsSync(globalSkillsDir)) return skills;
+    for (const ent of fs.readdirSync(globalSkillsDir, { withFileTypes: true })) {
+      if (ent.name === ".git" || ent.name === "node_modules") continue;
+      const full = path.join(globalSkillsDir, ent.name);
+      if (ent.isDirectory()) {
+        const files = collectFilesRecursive(full, (_f, name) => SKILL_EXTS.has(path.extname(name).toLowerCase()));
+        if (files.length > 0) skills.push(ent.name);
+      } else if (ent.isFile() && SKILL_EXTS.has(path.extname(ent.name).toLowerCase())) {
+        skills.push(ent.name);
+      }
+    }
+  } catch (_) {}
+  return skills.sort((a, b) => a.localeCompare(b));
+}
+
 function listGlobalContextItems(wsRoot = "") {
-  const homeDir = os.homedir();
-  const globalGeminiMd = path.join(homeDir, ".gemini", "GEMINI.md");
-  const globalSkillsDir = path.join(homeDir, ".gemini", "config", "skills");
-  const globalMcpConfig = path.join(homeDir, ".gemini", "config", "mcp_config.json");
+  const { homeDir, globalGeminiMd, globalSkillsDir, globalMcpConfig } = getGlobalConfigPaths();
   const hasGlobalGeminiMd = readTextSafe(globalGeminiMd) !== null;
   const mcpServers = readMcpServersSafe(globalMcpConfig);
   const mcps = Object.keys(mcpServers)
     .sort((a, b) => a.localeCompare(b))
     .map((name) => ({ name }));
-  const skills = [];
-  try {
-    if (fs.existsSync(globalSkillsDir)) {
-      const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
-      for (const ent of entries) {
-        if (ent.name === ".git" || ent.name === "node_modules") continue;
-        const full = path.join(globalSkillsDir, ent.name);
-        if (ent.isDirectory()) {
-          const files = collectFilesRecursive(
-            full,
-            (_f, name) => SKILL_EXTS.has(path.extname(name).toLowerCase())
-          );
-          if (files.length > 0) skills.push(ent.name);
-        } else if (ent.isFile() && SKILL_EXTS.has(path.extname(ent.name).toLowerCase())) {
-          skills.push(ent.name);
-        }
-      }
-    }
-  } catch (_) {}
-  skills.sort((a, b) => a.localeCompare(b));
+  const skills = listGlobalSkillNames(globalSkillsDir);
   const globalRules = listGlobalRuleFiles(homeDir);
   const workspaceSkills = listWorkspaceSkills(wsRoot);
   const workspaceRules = listWorkspaceRuleFiles(wsRoot);
@@ -201,10 +206,7 @@ function listGlobalContextItems(wsRoot = "") {
 }
 
 function generateForAppMd(wsRoot, selection = null) {
-  const homeDir = os.homedir();
-  const globalGeminiMd = path.join(homeDir, ".gemini", "GEMINI.md");
-  const globalSkillsDir = path.join(homeDir, ".gemini", "config", "skills");
-  const globalMcpConfig = path.join(homeDir, ".gemini", "config", "mcp_config.json");
+  const { homeDir, globalGeminiMd, globalSkillsDir, globalMcpConfig } = getGlobalConfigPaths();
   const includeGlobalGemini = !selection || selection.includeGlobalGemini !== false;
   const selectedMcpSet =
     selection && Array.isArray(selection.selectedMcps)

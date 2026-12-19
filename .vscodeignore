@@ -4,3 +4,7 @@
 node_modules/**
 GITHUB_UPLOAD_MEMO.md
 .agents/**
+Microsoft/**
+doc/**
+anti-helper.md
+gemini.md

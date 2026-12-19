@@ -1,8 +1,10 @@
 "use strict";
 
+const COMPOSER_SCRIPT_VER = 136;
+
 function buildComposerInjectedJs() {
   return `(() => {
-  const SCRIPT_VER = 134;
+  const SCRIPT_VER = ${COMPOSER_SCRIPT_VER};
   if (window.__antiHelperVer === SCRIPT_VER) return "already_mounted";
   if (window.__antiHelperTimer) {
     clearInterval(window.__antiHelperTimer);
@@ -201,6 +203,28 @@ function buildComposerInjectedJs() {
       .ah-dict-list.show-bar::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.55); border-radius: 4px; }
       .ah-think-win { user-select: text; -webkit-user-select: text; outline: none; }
       .ah-think-win:focus { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+      .ah-dict-win { display:none; align-self:flex-start; width:fit-content; min-width:max(15%,148px); max-width:100%; border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45)); border-bottom:none; border-radius:8px 8px 0 0; background:var(--vscode-editorWidget-background,var(--vscode-editor-background,rgba(248,250,252,0.97))); color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b)); font-size:12px; overflow:hidden; flex-direction:column; }
+      .ah-split-bar { width:100%; height:18px; margin-bottom:4px; display:flex; align-items:stretch; border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45)); border-radius:6px; background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.85))); overflow:hidden; user-select:none; }
+      .ah-app-dlg { position:fixed; z-index:999999; width:450px; max-width:94vw; max-height:calc(100vh - 16px); display:flex; flex-direction:column; background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#ffffff)); color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b)); border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.65)); border-radius:10px; box-shadow:0 10px 28px var(--vscode-widget-shadow,rgba(15,23,42,0.22)); font-size:12px; line-height:1.5; overflow:hidden; user-select:none; }
+      .ah-dlg-head { display:flex; align-items:center; justify-content:space-between; padding:7px 10px; background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.95))); border-bottom:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35)); cursor:move; font-weight:700; flex-shrink:0; }
+      .ah-dlg-x { border:none; background:transparent; color:var(--vscode-descriptionForeground,#64748b); cursor:pointer; font-size:14px; line-height:1; padding:0 2px; }
+      .ah-dlg-body { padding:10px 12px; }
+      .ah-dlg-list { padding:8px 10px; border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35)); border-radius:7px; background:var(--vscode-editor-background,rgba(248,250,252,0.9)); overflow-y:auto; }
+      .ah-dlg-sec-title { font-size:11px; font-weight:700; color:var(--vscode-descriptionForeground,#475569); margin-bottom:4px; }
+      .ah-dlg-sec-title.top-sep { margin-top:6px; padding-top:6px; border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28)); }
+      .ah-dlg-sec-title.compact { font-size:10px; letter-spacing:-0.1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .ah-dlg-empty { font-size:11px; color:var(--vscode-descriptionForeground,#94a3b8); padding:2px 0 4px; }
+      .ah-dlg-row { display:flex; align-items:center; gap:6px; padding:2px 0; cursor:pointer; font-size:12px; color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b)); }
+      .ah-dlg-row.bold { font-weight:600; }
+      .ah-dlg-row.top-sep { padding:6px 0 0; margin-top:6px; border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28)); font-weight:600; }
+      .ah-dlg-cb { margin:0; cursor:pointer; accent-color:#e59252; }
+      .ah-dlg-note { margin-top:6px; font-size:10px; line-height:1.4; letter-spacing:-0.1px; color:var(--vscode-descriptionForeground,#64748b); }
+      .ah-dlg-warn { margin-top:6px; font-size:11px; line-height:1.4; font-weight:700; color:#dc2626; }
+      .ah-dlg-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.25)); background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(248,250,252,0.85))); flex-shrink:0; }
+      .ah-dlg-foot-note { font-size:10px; line-height:1.35; color:var(--vscode-descriptionForeground,#64748b); text-align:left; }
+      .ah-dlg-btn-wrap { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+      .ah-dlg-btn { padding:4px 12px; border-radius:6px; border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.6)); background:var(--vscode-button-secondaryBackground,var(--vscode-editor-background,#ffffff)); color:var(--vscode-button-secondaryForeground,var(--vscode-foreground,#334155)); cursor:pointer; font-size:12px; }
+      .ah-dlg-btn-primary { padding:4px 14px; border-radius:6px; border:none; background:rgba(229,146,82,0.95); color:#ffffff; cursor:pointer; font-size:12px; font-weight:700; }
     \`;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -401,22 +425,22 @@ function buildComposerInjectedJs() {
   }
 
   function showForAppDialog(onChoice) {
+    ensureStyle();
     document.querySelectorAll(".ah-app-dlg").forEach(el => el.remove());
     const isEn = cfg.lang === "en";
-    const dlg = document.createElement("div");
-    dlg.className = "ah-app-dlg";
-    dlg.style.cssText = "position:fixed;z-index:999999;width:450px;max-width:94vw;max-height:calc(100vh - 16px);display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#ffffff));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.65));border-radius:10px;box-shadow:0 10px 28px var(--vscode-widget-shadow,rgba(15,23,42,0.22));font-size:12px;line-height:1.5;overflow:hidden;user-select:none;";
+    const mkEl = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
 
-    const head = document.createElement("div");
-    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.95)));border-bottom:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35));cursor:move;font-weight:700;flex-shrink:0;";
-    const title = document.createElement("span");
-    title.textContent = isEn ? "Send Initial Context" : "初期設定送信";
-    const btnX = document.createElement("button");
+    const dlg = mkEl("div", "ah-app-dlg");
+    const head = mkEl("div", "ah-dlg-head");
+    const title = mkEl("span", "", isEn ? "Send Initial Context" : "初期設定送信");
+    const btnX = mkEl("button", "ah-dlg-x", "×");
     btnX.type = "button";
-    btnX.textContent = "×";
-    btnX.style.cssText = "border:none;background:transparent;color:var(--vscode-descriptionForeground,#64748b);cursor:pointer;font-size:14px;line-height:1;padding:0 2px;";
-    head.appendChild(title);
-    head.appendChild(btnX);
+    head.append(title, btnX);
 
     let rawWsKey = String((globalContext && globalContext.wsRoot) || "").trim().toLowerCase().split(String.fromCharCode(92)).join("/");
     while (rawWsKey.endsWith("/")) rawWsKey = rawWsKey.slice(0, -1);
@@ -427,281 +451,136 @@ function buildComposerInjectedJs() {
     try {
       const rawSel = JSON.parse(localStorage.getItem(SEL_KEY) || "null");
       if (rawSel && typeof rawSel === "object") {
-        savedSel = {
-          globalGemini: rawSel.globalGemini === true,
-          mcps: rawSel.mcps && typeof rawSel.mcps === "object" ? rawSel.mcps : {},
-          skills: rawSel.skills && typeof rawSel.skills === "object" ? rawSel.skills : {},
-          globalRules: rawSel.globalRules && typeof rawSel.globalRules === "object" ? rawSel.globalRules : {},
-          wsSkills: rawSel.wsSkills && typeof rawSel.wsSkills === "object" ? rawSel.wsSkills : {},
-          wsRules: rawSel.wsRules && typeof rawSel.wsRules === "object" ? rawSel.wsRules : {},
-        };
+        for (const k of ["mcps", "skills", "globalRules", "wsSkills", "wsRules"]) {
+          if (rawSel[k] && typeof rawSel[k] === "object") savedSel[k] = rawSel[k];
+        }
+        savedSel.globalGemini = rawSel.globalGemini === true;
       }
     } catch (_) {}
 
-    const body = document.createElement("div");
-    body.style.cssText = "padding:10px 12px;";
+    const normList = (arr, labelField, usePathKey) =>
+      (Array.isArray(arr) ? arr : []).map((item) => {
+        if (typeof item === "string") return { key: item, label: item };
+        const label = String((item && item[labelField]) || "");
+        const key = usePathKey ? (String((item && item.path) || "") || label) : label;
+        return { key, label };
+      }).filter((item) => item.label);
 
-    const rawMcps = Array.isArray(globalContext && globalContext.mcps) ? globalContext.mcps : [];
-    const mcpItems = rawMcps.map((item) =>
-      typeof item === "string" ? { name: item } : { name: String(item && item.name ? item.name : "") }
-    ).filter((item) => item.name);
-    const skillNames = Array.isArray(globalContext && globalContext.skills) ? globalContext.skills : [];
-    const rawGlobalRules = Array.isArray(globalContext && globalContext.globalRules) ? globalContext.globalRules : [];
-    const globalRuleItems = rawGlobalRules.map((item) =>
-      typeof item === "string" ? { label: item, path: item } : { label: String(item && item.label ? item.label : ""), path: String(item && item.path ? item.path : "") }
-    ).filter((item) => item.label);
-    const rawWsSkills = Array.isArray(globalContext && globalContext.workspaceSkills) ? globalContext.workspaceSkills : [];
-    const wsSkillItems = rawWsSkills.map((item) =>
-      typeof item === "string" ? { name: item, path: item } : { name: String(item && item.name ? item.name : ""), path: String(item && item.path ? item.path : "") }
-    ).filter((item) => item.name);
-    const rawWsRules = Array.isArray(globalContext && globalContext.workspaceRules) ? globalContext.workspaceRules : [];
-    const wsRuleItems = rawWsRules.map((item) =>
-      typeof item === "string" ? { label: item, path: item } : { label: String(item && item.label ? item.label : ""), path: String(item && item.path ? item.path : "") }
-    ).filter((item) => item.label);
+    const mcpItems = normList(globalContext && globalContext.mcps, "name", false);
+    const wsSkillItems = normList(globalContext && globalContext.workspaceSkills, "name", true);
+    const wsRuleItems = normList(globalContext && globalContext.workspaceRules, "label", true);
+    const skillItems = normList(globalContext && globalContext.skills, "name", false);
+    const globalRuleItems = normList(globalContext && globalContext.globalRules, "label", true);
+
+    const body = mkEl("div", "ah-dlg-body");
     const listMaxH = Math.max(120, window.innerHeight - (isInDotGemini ? 210 : 170));
-    const listBox = document.createElement("div");
-    listBox.style.cssText = "padding:8px 10px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.35));border-radius:7px;background:var(--vscode-editor-background,rgba(248,250,252,0.9));max-height:" + listMaxH + "px;overflow-y:auto;";
+    const listBox = mkEl("div", "ah-dlg-list");
+    listBox.style.maxHeight = listMaxH + "px";
 
-    const mcpChecks = {};
-    const wsSkillChecks = {};
-    const wsRuleChecks = {};
-    const skillChecks = {};
-    const globalRuleChecks = {};
+    const checkMaps = { mcps: {}, wsSkills: {}, wsRules: {}, skills: {}, globalRules: {} };
     const persistSelection = () => {
-      const mcpsMap = Object.assign({}, savedSel.mcps);
-      for (const item of mcpItems) {
-        if (mcpChecks[item.name]) {
-          mcpsMap[item.name] = Boolean(mcpChecks[item.name].checked);
+      const next = { globalGemini: Boolean(geminiCb.checked) };
+      for (const mapKey of Object.keys(checkMaps)) {
+        const merged = Object.assign({}, savedSel[mapKey]);
+        for (const [k, cb] of Object.entries(checkMaps[mapKey])) {
+          merged[k] = Boolean(cb.checked);
         }
+        next[mapKey] = merged;
       }
-      const wsSkillsMap = Object.assign({}, savedSel.wsSkills);
-      for (const item of wsSkillItems) {
-        const key = item.path || item.name;
-        if (wsSkillChecks[key]) wsSkillsMap[key] = Boolean(wsSkillChecks[key].checked);
-      }
-      const wsRulesMap = Object.assign({}, savedSel.wsRules);
-      for (const item of wsRuleItems) {
-        const key = item.path || item.label;
-        if (wsRuleChecks[key]) wsRulesMap[key] = Boolean(wsRuleChecks[key].checked);
-      }
-      const skillsMap = Object.assign({}, savedSel.skills);
-      for (const name of skillNames) {
-        if (skillChecks[name]) skillsMap[name] = Boolean(skillChecks[name].checked);
-      }
-      const globalRulesMap = Object.assign({}, savedSel.globalRules);
-      for (const item of globalRuleItems) {
-        const key = item.path || item.label;
-        if (globalRuleChecks[key]) globalRulesMap[key] = Boolean(globalRuleChecks[key].checked);
-      }
-      savedSel = {
-        globalGemini: Boolean(geminiCb.checked),
-        mcps: mcpsMap,
-        wsSkills: wsSkillsMap,
-        wsRules: wsRulesMap,
-        skills: skillsMap,
-        globalRules: globalRulesMap,
-      };
+      savedSel = next;
       try { localStorage.setItem(SEL_KEY, JSON.stringify(savedSel)); } catch (_) {}
     };
 
-    const mcpTitle = document.createElement("div");
-    mcpTitle.style.cssText = "font-size:11px;font-weight:700;color:var(--vscode-descriptionForeground,#475569);margin-bottom:4px;";
-    mcpTitle.textContent = "MCP";
-    listBox.appendChild(mcpTitle);
+    const mkSecTitle = (text, topSep, compact) =>
+      mkEl("div", "ah-dlg-sec-title" + (topSep ? " top-sep" : "") + (compact ? " compact" : ""), text);
+    const mkEmptyNote = (text) => mkEl("div", "ah-dlg-empty", text);
+    const mkCheckRow = (labelText, checked, onChange, extraCls) => {
+      const row = mkEl("label", "ah-dlg-row" + (extraCls ? (" " + extraCls) : ""));
+      const cb = mkEl("input", "ah-dlg-cb");
+      cb.type = "checkbox";
+      cb.checked = Boolean(checked);
+      cb.addEventListener("change", onChange);
+      row.append(cb, mkEl("span", "", labelText));
+      return { row, cb };
+    };
+    const appendItems = (items, mapKey, bold) => {
+      for (const item of items) {
+        const { row, cb } = mkCheckRow(item.label, savedSel[mapKey][item.key] === true, persistSelection, bold ? "bold" : "");
+        listBox.appendChild(row);
+        checkMaps[mapKey][item.key] = cb;
+      }
+    };
 
+    listBox.appendChild(mkSecTitle("MCP", false, false));
     if (mcpItems.length === 0) {
-      const emptyMcp = document.createElement("div");
-      emptyMcp.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
-      emptyMcp.textContent = isEn ? "(No MCP servers found)" : "（MCP 設定なし）";
-      listBox.appendChild(emptyMcp);
+      listBox.appendChild(mkEmptyNote(isEn ? "(No MCP servers found)" : "（MCP 設定なし）"));
     } else {
-      for (const item of mcpItems) {
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = savedSel.mcps[item.name] === true;
-        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-        cb.addEventListener("change", persistSelection);
-        const lbl = document.createElement("span");
-        lbl.textContent = item.name;
-        row.appendChild(cb);
-        row.appendChild(lbl);
-        listBox.appendChild(row);
-        mcpChecks[item.name] = cb;
-      }
+      appendItems(mcpItems, "mcps", false);
     }
 
-    const wsTitle = document.createElement("div");
-    wsTitle.style.cssText = "font-size:11px;font-weight:700;color:var(--vscode-descriptionForeground,#475569);margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));margin-bottom:4px;";
-    wsTitle.textContent = isEn ? "Workspace Local Settings" : "ワークスペース内ローカル設定";
-    listBox.appendChild(wsTitle);
-
+    listBox.appendChild(mkSecTitle(isEn ? "Workspace Local Settings" : "ワークスペース内ローカル設定", true, false));
     if (wsRuleItems.length === 0 && wsSkillItems.length === 0) {
-      const emptyWs = document.createElement("div");
-      emptyWs.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
-      emptyWs.textContent = isEn ? "(No workspace local settings found)" : "（ワークスペース内ローカル設定なし）";
-      listBox.appendChild(emptyWs);
+      listBox.appendChild(mkEmptyNote(isEn ? "(No workspace local settings found)" : "（ワークスペース内ローカル設定なし）"));
     } else {
-      for (const item of wsSkillItems) {
-        const key = item.path || item.name;
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = savedSel.wsSkills[key] === true;
-        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-        cb.addEventListener("change", persistSelection);
-        const lbl = document.createElement("span");
-        lbl.textContent = item.name;
-        row.appendChild(cb);
-        row.appendChild(lbl);
-        listBox.appendChild(row);
-        wsSkillChecks[key] = cb;
-      }
-      for (const item of wsRuleItems) {
-        const key = item.path || item.label;
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;font-weight:600;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = savedSel.wsRules[key] === true;
-        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-        cb.addEventListener("change", persistSelection);
-        const lbl = document.createElement("span");
-        lbl.textContent = item.label;
-        row.appendChild(cb);
-        row.appendChild(lbl);
-        listBox.appendChild(row);
-        wsRuleChecks[key] = cb;
-      }
+      appendItems(wsSkillItems, "wsSkills", false);
+      appendItems(wsRuleItems, "wsRules", true);
     }
 
-    const secTitle = document.createElement("div");
-    secTitle.style.cssText = "font-size:10px;font-weight:700;letter-spacing:-0.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--vscode-descriptionForeground,#475569);margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));margin-bottom:4px;";
-    secTitle.textContent = isEn ? "Global settings below are copied by content (not path)" : "以下のグローバル設定ではpathではなく内容をコピー添付します";
-    listBox.appendChild(secTitle);
-
-    if (skillNames.length === 0 && globalRuleItems.length === 0) {
-      const emptyEl = document.createElement("div");
-      emptyEl.style.cssText = "font-size:11px;color:var(--vscode-descriptionForeground,#94a3b8);padding:2px 0 4px;";
-      emptyEl.textContent = isEn ? "(No global skills/rules found)" : "（グローバルスキル・ルールなし）";
-      listBox.appendChild(emptyEl);
+    listBox.appendChild(mkSecTitle(
+      isEn ? "Global settings below are copied by content (not path)" : "以下のグローバル設定ではpathではなく内容をコピー添付します",
+      true,
+      true
+    ));
+    if (skillItems.length === 0 && globalRuleItems.length === 0) {
+      listBox.appendChild(mkEmptyNote(isEn ? "(No global skills/rules found)" : "（グローバルスキル・ルールなし）"));
     } else {
-      for (const name of skillNames) {
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = savedSel.skills[name] === true;
-        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-        cb.addEventListener("change", persistSelection);
-        const lbl = document.createElement("span");
-        lbl.textContent = name;
-        row.appendChild(cb);
-        row.appendChild(lbl);
-        listBox.appendChild(row);
-        skillChecks[name] = cb;
-      }
-      for (const item of globalRuleItems) {
-        const key = item.path || item.label;
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;font-size:12px;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = savedSel.globalRules[key] === true;
-        cb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-        cb.addEventListener("change", persistSelection);
-        const lbl = document.createElement("span");
-        lbl.textContent = item.label;
-        row.appendChild(cb);
-        row.appendChild(lbl);
-        listBox.appendChild(row);
-        globalRuleChecks[key] = cb;
-      }
+      appendItems(skillItems, "skills", false);
+      appendItems(globalRuleItems, "globalRules", false);
     }
 
-    const geminiRow = document.createElement("label");
-    geminiRow.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.28));cursor:pointer;font-size:12px;font-weight:600;color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));";
-    const geminiCb = document.createElement("input");
-    geminiCb.type = "checkbox";
-    geminiCb.checked = savedSel.globalGemini === true;
-    geminiCb.style.cssText = "margin:0;cursor:pointer;accent-color:#e59252;";
-    geminiCb.addEventListener("change", persistSelection);
-    const geminiLbl = document.createElement("span");
-    geminiLbl.textContent = "GEMINI.md";
-    geminiRow.appendChild(geminiCb);
-    geminiRow.appendChild(geminiLbl);
+    const { row: geminiRow, cb: geminiCb } = mkCheckRow("GEMINI.md", savedSel.globalGemini === true, persistSelection, "top-sep");
     listBox.appendChild(geminiRow);
     body.appendChild(listBox);
 
-    const p2 = document.createElement("div");
-    p2.style.cssText = "margin-top:6px;font-size:10px;line-height:1.4;letter-spacing:-0.1px;color:var(--vscode-descriptionForeground,#64748b);";
-    const p2Line1 = document.createElement("div");
-    p2Line1.style.cssText = "white-space:nowrap;";
-    p2Line1.textContent = isEn
+    const p2 = mkEl("div", "ah-dlg-note");
+    const p2Line1 = mkEl("div", "", isEn
       ? "App will not auto-reload files edited by you or IDE."
-      : "ユーザーやIDEからファイルを更新してもappは自動で読み直しません";
-    const p2Line2 = document.createElement("div");
-    p2Line2.style.cssText = "white-space:nowrap;";
-    p2Line2.textContent = isEn
+      : "ユーザーやIDEからファイルを更新してもappは自動で読み直しません");
+    p2Line1.style.whiteSpace = "nowrap";
+    const p2Line2 = mkEl("div", "", isEn
       ? "Use Ctrl+App OFF to reopen this dialog and resend."
-      : "Ctrl+app offでダイアログを再表示、再送信できます";
-    p2.appendChild(p2Line1);
-    p2.appendChild(p2Line2);
+      : "Ctrl+app offでダイアログを再表示、再送信できます");
+    p2Line2.style.whiteSpace = "nowrap";
+    p2.append(p2Line1, p2Line2);
     body.appendChild(p2);
 
     if (isInDotGemini) {
-      const warn = document.createElement("div");
-      warn.style.cssText = "margin-top:6px;font-size:11px;line-height:1.4;font-weight:700;color:#dc2626;";
-      const w1 = document.createElement("div");
-      w1.textContent = isEn
-        ? "This workspace is inside .gemini"
-        : "このワークスペースは .gemini 内です";
-      const w2 = document.createElement("div");
-      w2.textContent = isEn
-        ? "Gemini App cannot see it or access its files"
-        : "Geminiアプリからは見えません。ファイル操作もできません";
-      warn.appendChild(w1);
-      warn.appendChild(w2);
+      const warn = mkEl("div", "ah-dlg-warn");
+      warn.append(
+        mkEl("div", "", isEn ? "This workspace is inside .gemini" : "このワークスペースは .gemini 内です"),
+        mkEl("div", "", isEn ? "Gemini App cannot see it or access its files" : "Geminiアプリからは見えません。ファイル操作もできません")
+      );
       body.appendChild(warn);
     }
 
-    const foot = document.createElement("div");
-    foot.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid var(--vscode-widget-border,rgba(148,163,184,0.25));background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(248,250,252,0.85)));flex-shrink:0;";
-    const footNote = document.createElement("div");
-    footNote.style.cssText = "font-size:10px;line-height:1.35;color:var(--vscode-descriptionForeground,#64748b);text-align:left;";
-    const footLine1 = document.createElement("div");
-    footLine1.textContent = isEn
-      ? "In a new chat, confirm Task mode and"
-      : "新規チャットからタスクモード、ファイルには";
-    const footLine2 = document.createElement("div");
-    footLine2.textContent = isEn
-      ? "that your workspace is added to Files"
-      : "ワークスペースが追加されていることを確認して下さい";
-    footNote.appendChild(footLine1);
-    footNote.appendChild(footLine2);
-    const btnWrap = document.createElement("div");
-    btnWrap.style.cssText = "display:flex;align-items:center;gap:8px;flex-shrink:0;";
-    const btnNo = document.createElement("button");
+    const foot = mkEl("div", "ah-dlg-foot");
+    const footNote = mkEl("div", "ah-dlg-foot-note");
+    footNote.append(
+      mkEl("div", "", isEn ? "In a new chat, confirm Task mode and" : "新規チャットからタスクモード、ファイルには"),
+      mkEl("div", "", isEn ? "that your workspace is added to Files" : "ワークスペースが追加されていることを確認して下さい")
+    );
+    const btnWrap = mkEl("div", "ah-dlg-btn-wrap");
+    const btnNo = mkEl("button", "ah-dlg-btn", isEn ? "Skip" : "スキップ");
     btnNo.type = "button";
-    btnNo.textContent = isEn ? "Skip" : "スキップ";
-    btnNo.style.cssText = "padding:4px 12px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.6));background:var(--vscode-button-secondaryBackground,var(--vscode-editor-background,#ffffff));color:var(--vscode-button-secondaryForeground,var(--vscode-foreground,#334155));cursor:pointer;font-size:12px;";
-    const btnYes = document.createElement("button");
+    const btnYes = mkEl("button", "ah-dlg-btn-primary", isEn ? "Set" : "設定");
     btnYes.type = "button";
-    btnYes.textContent = isEn ? "Set" : "設定";
-    btnYes.style.cssText = "padding:4px 14px;border-radius:6px;border:none;background:rgba(229,146,82,0.95);color:#ffffff;cursor:pointer;font-size:12px;font-weight:700;";
-    btnWrap.appendChild(btnNo);
-    btnWrap.appendChild(btnYes);
-    foot.appendChild(footNote);
-    foot.appendChild(btnWrap);
+    btnWrap.append(btnNo, btnYes);
+    foot.append(footNote, btnWrap);
 
-    dlg.appendChild(head);
-    dlg.appendChild(body);
-    dlg.appendChild(foot);
+    dlg.append(head, body, foot);
     document.body.appendChild(dlg);
 
-    const itemRows = Math.max(1, mcpItems.length) + Math.max(1, wsSkillItems.length + wsRuleItems.length) + Math.max(1, skillNames.length + globalRuleItems.length) + 1;
+    const itemRows = Math.max(1, mcpItems.length) + Math.max(1, wsSkillItems.length + wsRuleItems.length) + Math.max(1, skillItems.length + globalRuleItems.length) + 1;
     const estListH = Math.min(listMaxH, 84 + itemRows * 22);
     const estDlgH = (isInDotGemini ? 205 : 165) + estListH;
     const dlgW = dlg.offsetWidth || 450;
@@ -752,6 +631,8 @@ function buildComposerInjectedJs() {
     });
 
     const LAST_BTN_KEY = "ah_for_app_last_btn" + wsStorageSuffix;
+    const checkedKeys = (items, mapKey) =>
+      items.filter(item => checkMaps[mapKey][item.key] && checkMaps[mapKey][item.key].checked).map(item => item.key);
     const close = (choice) => {
       persistSelection();
       if (choice === true || choice === false) {
@@ -759,28 +640,11 @@ function buildComposerInjectedJs() {
       }
       const selection = {
         includeGlobalGemini: Boolean(geminiCb.checked),
-        selectedMcps: mcpItems
-          .filter(item => mcpChecks[item.name] && mcpChecks[item.name].checked)
-          .map(item => item.name),
-        selectedWorkspaceSkills: wsSkillItems
-          .filter(item => {
-            const key = item.path || item.name;
-            return wsSkillChecks[key] && wsSkillChecks[key].checked;
-          })
-          .map(item => item.path || item.name),
-        selectedWorkspaceRules: wsRuleItems
-          .filter(item => {
-            const key = item.path || item.label;
-            return wsRuleChecks[key] && wsRuleChecks[key].checked;
-          })
-          .map(item => item.path || item.label),
-        selectedGlobalSkills: skillNames.filter(name => skillChecks[name] && skillChecks[name].checked),
-        selectedGlobalRules: globalRuleItems
-          .filter(item => {
-            const key = item.path || item.label;
-            return globalRuleChecks[key] && globalRuleChecks[key].checked;
-          })
-          .map(item => item.path || item.label),
+        selectedMcps: checkedKeys(mcpItems, "mcps"),
+        selectedWorkspaceSkills: checkedKeys(wsSkillItems, "wsSkills"),
+        selectedWorkspaceRules: checkedKeys(wsRuleItems, "wsRules"),
+        selectedGlobalSkills: checkedKeys(skillItems, "skills"),
+        selectedGlobalRules: checkedKeys(globalRuleItems, "globalRules"),
       };
       window.removeEventListener("keydown", onKey, true);
       dlg.remove();
@@ -841,6 +705,79 @@ function buildComposerInjectedJs() {
     return findUri(node.data, 0) || findUri(node, 0);
   }
 
+  function extractLineSuffixFromMentionNode(node) {
+    if (!node || typeof node !== "object") return "";
+    const toPosInt = (v) => {
+      if (v === null || v === undefined || v === "") return 0;
+      const n = Number(v);
+      return Number.isInteger(n) && n > 0 ? n : 0;
+    };
+    const fmtRange = (s, e) => {
+      if (!s) return "";
+      return (e && e > s) ? ("#L" + s + "-L" + e) : ("#L" + s);
+    };
+    const findTagInStrings = (obj, depth) => {
+      if (!obj || typeof obj !== "object" || depth > 5) return "";
+      for (const k of ["label", "displayName", "name", "title", "text", "value", "absoluteUri", "uri"]) {
+        if (typeof obj[k] === "string") {
+          const m = obj[k].match(/#L(\\d+)(?:-L?(\\d+))?/i);
+          if (m) return fmtRange(toPosInt(m[1]), toPosInt(m[2]));
+        }
+      }
+      for (const k of Object.keys(obj)) {
+        const v = obj[k];
+        if (v && typeof v === "object") {
+          const found = findTagInStrings(v, depth + 1);
+          if (found) return found;
+        }
+      }
+      return "";
+    };
+    const findRange = (obj, depth) => {
+      if (!obj || typeof obj !== "object" || depth > 5) return "";
+      const pairs = [
+        ["startLine", "endLine"],
+        ["startLineNumber", "endLineNumber"],
+        ["lineStart", "lineEnd"],
+        ["fromLine", "toLine"],
+      ];
+      for (const [sk, ek] of pairs) {
+        const s = toPosInt(obj[sk]);
+        if (s) return fmtRange(s, toPosInt(obj[ek]));
+      }
+      const single = toPosInt(obj.lineNumber) || toPosInt(obj.line);
+      if (single) return fmtRange(single, 0);
+      if (obj.start && typeof obj.start === "object") {
+        const s = toPosInt(obj.start.lineNumber) || toPosInt(obj.start.line);
+        const e = obj.end && typeof obj.end === "object" ? (toPosInt(obj.end.lineNumber) || toPosInt(obj.end.line)) : 0;
+        if (s) return fmtRange(s, e);
+      }
+      for (const k of Object.keys(obj)) {
+        const v = obj[k];
+        if (v && typeof v === "object") {
+          const found = findRange(v, depth + 1);
+          if (found) return found;
+        }
+      }
+      return "";
+    };
+    const roots = [];
+    if (node.data && typeof node.data.data === "string") {
+      try { roots.push(JSON.parse(node.data.data)); } catch (_) {}
+    }
+    if (node.data && typeof node.data === "object") roots.push(node.data);
+    roots.push(node);
+    for (const r of roots) {
+      const tag = findTagInStrings(r, 0);
+      if (tag) return tag;
+    }
+    for (const r of roots) {
+      const rng = findRange(r, 0);
+      if (rng) return rng;
+    }
+    return "";
+  }
+
   function extractComposerTextForApp(inp, applyMask) {
     const fallback = () => {
       const raw = (inp && inp.innerText) || "";
@@ -861,7 +798,11 @@ function buildComposerInjectedJs() {
         if (n.type === "linebreak") return "\\n";
         if (n.type === "contextScopeItemMention" || (n.data && typeof n.data.data === "string")) {
           const uri = extractUriFromMentionNode(n);
-          if (uri) return fileUriToWinPath(uri);
+          if (uri) {
+            const winPath = fileUriToWinPath(uri);
+            const lineSuf = /#L\\d+/i.test(winPath) ? "" : extractLineSuffixFromMentionNode(n);
+            return winPath + lineSuf;
+          }
         }
         if (Array.isArray(n.children)) return n.children.map(walk).join("");
         return typeof n.text === "string" ? (applyMask ? maskInputText(n.text) : n.text) : "";
@@ -1051,7 +992,6 @@ function buildComposerInjectedJs() {
       // Create Dict Window (Left-aligned, auto-width, left scrollbar, left ×, right-aligned words)
       const dictWin = document.createElement("div");
       dictWin.className = "ah-dict-win";
-      dictWin.style.cssText = "display:none;align-self:flex-start;width:fit-content;min-width:max(15%,148px);max-width:100%;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));border-bottom:none;border-radius:8px 8px 0 0;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,rgba(248,250,252,0.97)));color:var(--vscode-editor-foreground,var(--vscode-foreground,#1e293b));font-size:12px;overflow:hidden;flex-direction:column;";
 
       const dictList = document.createElement("div");
       dictList.className = "ah-dict-list hide-bar";
@@ -1137,7 +1077,6 @@ function buildComposerInjectedJs() {
       // Fixed Slim Split Bar (height 18px, Left 15% Dict | Center 70% Thinking | Right 15% Send Target Toggle)
       const splitBar = document.createElement("div");
       splitBar.className = "ah-split-bar";
-      splitBar.style.cssText = "width:100%;height:18px;margin-bottom:4px;display:flex;align-items:stretch;border:1px solid var(--vscode-widget-border,rgba(148,163,184,0.45));border-radius:6px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,rgba(241,245,249,0.85)));overflow:hidden;user-select:none;";
 
       const dictZone = document.createElement("div");
       dictZone.style.cssText = "width:15%;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--vscode-widget-border,rgba(148,163,184,0.4));cursor:pointer;";
@@ -1664,4 +1603,4 @@ function buildComposerInjectedJs() {
 })();`;
 }
 
-module.exports = { buildComposerInjectedJs };
+module.exports = { buildComposerInjectedJs, COMPOSER_SCRIPT_VER };

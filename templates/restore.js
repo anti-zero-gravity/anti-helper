@@ -189,12 +189,6 @@ function isEligibleNovelFile(fullPath) {
     return /\.(md|txt)$/i.test(relNormalized);
 }
 
-function isMainStoryFile(fullPath) {
-    const relNormalized = getRelativeNovelPath(fullPath);
-    if (!relNormalized) return false;
-    return relNormalized === "log.md" || /^chapters\/ep\d+\.md$/.test(relNormalized);
-}
-
 function processFile(filepath, maskMode = false, silent = false) {
     const fullPath = path.resolve(filepath);
     if (!fs.existsSync(fullPath)) {
@@ -325,21 +319,6 @@ function runHook(mode) {
                         overwrite = buildUnmaskOverwrite(args, true);
                     } else if (isEligibleNovelFile(fullPath)) {
                         overwrite = buildUnmaskOverwrite(args, false);
-                        const parts = [];
-                        for (const key of ["Content", "Replacement"]) {
-                            if (typeof args[key] === "string" && args[key]) {
-                                parts.push(unmaskText(args[key]));
-                            }
-                        }
-                        if (Array.isArray(args.Edits)) {
-                            for (const item of args.Edits) {
-                                if (item && typeof item.Replacement === "string" && item.Replacement) {
-                                    parts.push(unmaskText(item.Replacement));
-                                }
-                            }
-                        }
-                        if (parts.length > 0 && isMainStoryFile(fullPath)) {
-                        }
                     }
                 } else if (
                     mode === "file-mask" &&

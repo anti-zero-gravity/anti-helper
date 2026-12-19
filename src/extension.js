@@ -7,14 +7,14 @@ const path = require("path");
 const { fileURLToPath } = require("url");
 const vscode = require("vscode");
 const { fetchTargets, evaluateOnTarget } = require("./cdpClient");
-const { buildComposerInjectedJs } = require("./injectedScript");
+const { buildComposerInjectedJs, COMPOSER_SCRIPT_VER } = require("./injectedScript");
 const { checkGeminiAppRunning, listGlobalContextItems, generateForAppMd, sendToGeminiApp } = require("./geminiAppSender");
 const { McpBridgeManager } = require("./mcpBridge");
 let activeMcpBridge = null;
-const { buildFloatingHostJs } = require("./floatingHostScript");
+const { buildFloatingHostJs, FLOAT_HOST_VER } = require("./floatingHostScript");
 const { buildPanelHtml } = require("./panelHtml");
 const { SoundPlayer } = require("./soundPlayer");
-const { TranscriptWatcher } = require("./transcriptWatcher");
+const { TranscriptWatcher, getCandidateBrainDirs } = require("./transcriptWatcher");
 const { ThinkingTranslator } = require("./translator");
 const { QuotaClient } = require("./quotaClient");
 const {
@@ -228,7 +228,6 @@ function activate(context) {
   const ideExePath = resolveIdeExePath(vscode.env.appRoot);
   const injectedJs = buildComposerInjectedJs();
   const floatingHostJs = buildFloatingHostJs();
-  const floatHtml = buildPanelHtml(crypto.randomBytes(16).toString("hex"), "data:");
   const imgDataUriCache = new Map();
 
   let panel = null;
@@ -348,58 +347,25 @@ function activate(context) {
     }
   }
 
-  async function syncFloatingToTargets(pageUrls) {
+  async function syncFloatingTargets(pageUrls, { isOpen, payload = null, forcePush = false } = {}) {
     const floatActions = [];
-    const payloadJson = JSON.stringify(buildPanelPayload(true));
-    const htmlJson = JSON.stringify(floatHtml);
+    const payloadJson = JSON.stringify(payload);
+    const openFlag = isOpen ? "true" : "false";
     for (const wsUrl of pageUrls) {
       try {
-        await evaluateOnTarget(wsUrl, floatingHostJs, 1500);
-        const res = await evaluateOnTarget(
-          wsUrl,
-          `window.__antiHelperFloatSync ? window.__antiHelperFloatSync(${htmlJson}, ${floatOpen ? "true" : "false"}, ${payloadJson}) : null`,
-          2000
-        );
-        if (res && Array.isArray(res.actions)) {
-          floatActions.push(...res.actions);
-        }
-      } catch (_) {
-        // ignore
-      }
-    }
-    for (const act of floatActions) {
-      await handlePanelMessage(act, true);
-    }
-  }
-
-  async function syncUsageAndHoverTargets(pageUrls, forcePushUsage) {
-    const floatActions = [];
-    const usageJson = JSON.stringify({ usage: cachedUsage });
-    for (const wsUrl of pageUrls) {
-      try {
-        const mounted = await evaluateOnTarget(
-          wsUrl,
-          'typeof window.__antiHelperFloatSync === "function"',
-          1000
-        );
-        if (!mounted) {
+        const fastExpr = (isOpen || forcePush)
+          ? `(window.__antiHelperFloatVer === ${FLOAT_HOST_VER} && typeof window.__antiHelperFloatSync === "function") ? window.__antiHelperFloatSync(${openFlag}, ${payloadJson}) : "NEED_MOUNT"`
+          : `(window.__antiHelperFloatVer === ${FLOAT_HOST_VER} && typeof window.__antiHelperFloatSync === "function") ? ((window.__antiHelperFloatActions && window.__antiHelperFloatActions.length > 0) ? window.__antiHelperFloatSync(false, null) : null) : "NEED_MOUNT"`;
+        let res = await evaluateOnTarget(wsUrl, fastExpr, isOpen ? 2000 : 1500);
+        if (res === "NEED_MOUNT") {
           await evaluateOnTarget(wsUrl, floatingHostJs, 1500);
-        }
-        if (!mounted || forcePushUsage) {
-          const res = await evaluateOnTarget(
+          res = await evaluateOnTarget(
             wsUrl,
-            `window.__antiHelperFloatSync ? window.__antiHelperFloatSync(null, false, ${usageJson}) : null`,
-            1500
+            `window.__antiHelperFloatSync ? window.__antiHelperFloatSync(${openFlag}, ${payloadJson}) : null`,
+            isOpen ? 2000 : 1500
           );
-          if (res && Array.isArray(res.actions)) floatActions.push(...res.actions);
-        } else {
-          const res = await evaluateOnTarget(
-            wsUrl,
-            `window.__antiHelperFloatActions && window.__antiHelperFloatActions.length > 0 && window.__antiHelperFloatSync ? window.__antiHelperFloatSync(null, false, null) : null`,
-            1000
-          );
-          if (res && Array.isArray(res.actions)) floatActions.push(...res.actions);
         }
+        if (res && Array.isArray(res.actions)) floatActions.push(...res.actions);
       } catch (_) {
         // ignore
       }
@@ -411,7 +377,7 @@ function activate(context) {
 
   async function syncFloatingNow() {
     if (lastPageTargetUrls.length > 0) {
-      await syncFloatingToTargets(lastPageTargetUrls);
+      await syncFloatingTargets(lastPageTargetUrls, { isOpen: floatOpen, payload: buildPanelPayload(true) });
       return;
     }
     try {
@@ -422,9 +388,29 @@ function activate(context) {
         .filter((t) => t && t.webSocketDebuggerUrl)
         .map((t) => t.webSocketDebuggerUrl);
       lastPageTargetUrls = pageUrls;
-      await syncFloatingToTargets(pageUrls);
+      await syncFloatingTargets(pageUrls, { isOpen: floatOpen, payload: buildPanelPayload(true) });
     } catch (_) {
       // ignore
+    }
+  }
+
+  async function checkGeminiAppAndPush(isToggle, s, targetUrls) {
+    const running = await checkGeminiAppRunning();
+    if (running) {
+      if (isToggle) sendToGeminiAppState = true;
+      else appCheckOkSeq += 1;
+    } else {
+      sendToGeminiAppState = false;
+      mcpBridge.stopAll();
+      appSendAlertSeq += 1;
+    }
+    const quickPayload = JSON.stringify({
+      cfg: Object.assign({}, s, { sendToGeminiApp: Boolean(running) }),
+      appSendAlertSeq,
+      appCheckOkSeq,
+    });
+    for (const wsUrl of targetUrls) {
+      try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
     }
   }
 
@@ -462,7 +448,15 @@ function activate(context) {
         panel = null;
       }
       floatOpen = !floatOpen;
-      if (floatOpen && quotaClient) quotaClient.triggerRefresh(0, 4000);
+      if (floatOpen) {
+        if (quotaClient) quotaClient.triggerRefresh(0, 4000);
+        try {
+          const s = readSettings();
+          const wsRoot = getWorkspaceRoot();
+          const guardWords = getMergedGuardWords(wsRoot, s.useBuiltinWords);
+          watcher.poll(guardWords, s.delimiter, lastActiveConvId, wsRoot);
+        } catch (_) {}
+      }
       await syncFloatingNow();
       return;
     }
@@ -472,7 +466,12 @@ function activate(context) {
       panel = null;
       return;
     }
-    const brainRoot = path.join(os.homedir(), ".gemini", "antigravity", "brain");
+    const localResourceRoots = getCandidateBrainDirs()
+      .filter((d) => fs.existsSync(d))
+      .map((d) => vscode.Uri.file(d));
+    if (localResourceRoots.length === 0) {
+      localResourceRoots.push(vscode.Uri.file(path.join(os.homedir(), ".gemini", "antigravity", "brain")));
+    }
     panel = vscode.window.createWebviewPanel(
       "antiHelperPanel",
       "Anti Helper",
@@ -480,7 +479,7 @@ function activate(context) {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
-        localResourceRoots: [vscode.Uri.file(brainRoot)],
+        localResourceRoots,
       }
     );
     const nonce = crypto.randomBytes(16).toString("hex");
@@ -585,24 +584,28 @@ function activate(context) {
           globalContext: getGlobalContextCached(wsRoot),
         });
 
+        const chatPaneSel = '[aria-label="Message input"][data-lexical-editor="true"], [aria-label="Side question message"][data-lexical-editor="true"], [data-quotable-pane-cascade-id], [data-chat-drop-id]';
+        const probeExpr = `(() => {
+          if (window.__antiHelperVer === ${COMPOSER_SCRIPT_VER} && typeof window.__antiHelperSync === "function") {
+            return window.__antiHelperSync(${syncPayload});
+          }
+          return document.querySelector(${JSON.stringify(chatPaneSel)}) ? "NEED_MOUNT" : null;
+        })()`;
         let detectedConvId = null;
         mountedTargetUrls = [];
         for (const tgt of ownTargets) {
           if (!tgt || !tgt.webSocketDebuggerUrl) continue;
           if (!["page", "iframe", "webview"].includes(tgt.type)) continue;
           try {
-            const hasChatPane = await evaluateOnTarget(
-              tgt.webSocketDebuggerUrl,
-              'Boolean(document.querySelector(\'[aria-label="Message input"][data-lexical-editor="true"], [aria-label="Side question message"][data-lexical-editor="true"], [data-quotable-pane-cascade-id], [data-chat-drop-id]\'))',
-              1200
-            );
-            if (!hasChatPane) continue;
-            await evaluateOnTarget(tgt.webSocketDebuggerUrl, injectedJs, 1800);
-            const res = await evaluateOnTarget(
-              tgt.webSocketDebuggerUrl,
-              `window.__antiHelperSync ? window.__antiHelperSync(${syncPayload}) : null`,
-              1800
-            );
+            let res = await evaluateOnTarget(tgt.webSocketDebuggerUrl, probeExpr, 1800);
+            if (res === "NEED_MOUNT") {
+              await evaluateOnTarget(tgt.webSocketDebuggerUrl, injectedJs, 1800);
+              res = await evaluateOnTarget(
+                tgt.webSocketDebuggerUrl,
+                `window.__antiHelperSync ? window.__antiHelperSync(${syncPayload}) : null`,
+                1800
+              );
+            }
             if (res && typeof res === "object") {
               anyMounted = true;
               mountedTargetUrls.push(tgt.webSocketDebuggerUrl);
@@ -648,12 +651,12 @@ function activate(context) {
 
         if (pageUrls.length > 0) {
           if (floatOpen) {
-            await syncFloatingToTargets(pageUrls);
+            await syncFloatingTargets(pageUrls, { isOpen: true, payload: buildPanelPayload(true) });
             usageSyncNeeded = false;
           } else {
             const needPush = usageSyncNeeded;
             usageSyncNeeded = false;
-            await syncUsageAndHoverTargets(pageUrls, needPush);
+            await syncFloatingTargets(pageUrls, { isOpen: false, payload: { usage: cachedUsage }, forcePush: needPush });
           }
         }
       } catch (_) {
@@ -674,10 +677,6 @@ function activate(context) {
           }
           const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(wp));
           await vscode.window.showTextDocument(doc, { preview: false });
-        }
-        else if (act.type === "usageUpdate" && act.usage && typeof act.usage === "object") {
-          cachedUsage = Object.assign({}, cachedUsage || {}, act.usage);
-          await context.globalState.update("antiHelper.usage", cachedUsage);
         } else if (act.type === "quotaRefreshNow") {
           if (quotaClient) {
             quotaClient.cancelAfterSend();
@@ -687,40 +686,8 @@ function activate(context) {
           if (quotaClient) quotaClient.scheduleAfterSend([20000, 60000]);
         } else if (act.type === "setSound") {
           await saveSettingValue("soundEnabled", Boolean(act.enabled));
-        } else if (act.type === "requestAppSendToggle") {
-          const running = await checkGeminiAppRunning();
-          if (running) {
-            sendToGeminiAppState = true;
-          } else {
-            sendToGeminiAppState = false;
-            mcpBridge.stopAll();
-            appSendAlertSeq += 1;
-          }
-          const quickPayload = JSON.stringify({
-            cfg: Object.assign({}, s, { sendToGeminiApp: Boolean(running) }),
-            appSendAlertSeq,
-            appCheckOkSeq,
-          });
-          for (const wsUrl of mountedTargetUrls) {
-            try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
-          }
-        } else if (act.type === "checkGeminiAppForSend") {
-          const running = await checkGeminiAppRunning();
-          if (running) {
-            appCheckOkSeq += 1;
-          } else {
-            sendToGeminiAppState = false;
-            mcpBridge.stopAll();
-            appSendAlertSeq += 1;
-          }
-          const quickPayload = JSON.stringify({
-            cfg: Object.assign({}, s, { sendToGeminiApp: Boolean(running) }),
-            appSendAlertSeq,
-            appCheckOkSeq,
-          });
-          for (const wsUrl of mountedTargetUrls) {
-            try { await evaluateOnTarget(wsUrl, `window.__antiHelperSync ? window.__antiHelperSync(${quickPayload}) : null`, 1200); } catch (_) {}
-          }
+        } else if (act.type === "requestAppSendToggle" || act.type === "checkGeminiAppForSend") {
+          await checkGeminiAppAndPush(act.type === "requestAppSendToggle", s, mountedTargetUrls);
         } else if (act.type === "setSendToGeminiApp") {
           sendToGeminiAppState = Boolean(act.enabled);
           if (act.resetBridge) mcpBridge.stopAll();
@@ -803,4 +770,4 @@ function deactivate() {
   try { if (activeMcpBridge) activeMcpBridge.stopAll(); } catch (_) {}
 }
 
-module.exports = { activate, deactivate, selectOwnWindowTargets };
+module.exports = { activate, deactivate };

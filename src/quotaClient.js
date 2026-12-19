@@ -9,6 +9,7 @@ const http = require("http");
 const https = require("https");
 
 const execAsync = promisify(exec);
+const SVC_PREFIX = "/exa.language_server_pb.LanguageServerService";
 
 const METADATA = {
   ideName: "antigravity",
@@ -228,7 +229,7 @@ async function testPort(port, csrfToken, useTls) {
       port,
       csrfToken,
       useTls,
-      "/exa.language_server_pb.LanguageServerService/GetUnleashData",
+      `${SVC_PREFIX}/GetUnleashData`,
       { metadata: { ...METADATA, ideVersion: "unknown" } },
       3000
     );
@@ -240,7 +241,7 @@ async function testPort(port, csrfToken, useTls) {
           port,
           csrfToken,
           useTls,
-          "/exa.language_server_pb.LanguageServerService/GetUserStatus",
+          `${SVC_PREFIX}/GetUserStatus`,
           { metadata: METADATA },
           3000
         );
@@ -332,10 +333,6 @@ function classifyBucketWindow(bucket, nowMs = Date.now()) {
     return resetMs <= nowMs + 6 * 3600 * 1000 ? "5h" : "weekly";
   }
   return null;
-}
-
-function minPct(cur, next) {
-  return cur === null ? next : Math.min(cur, next);
 }
 
 function extractUsageFromResponses(quotaSummary, userStatus) {
@@ -478,8 +475,7 @@ class QuotaClient {
       clearTimeout(this.quickTimer);
       this.quickTimer = null;
     }
-    for (const t of this.afterSendTimers) clearTimeout(t);
-    this.afterSendTimers = [];
+    this.cancelAfterSend();
   }
 
   triggerRefresh(delayMs = 0, minCooldownMs = 3000) {
@@ -525,7 +521,7 @@ class QuotaClient {
         port,
         csrfToken,
         useTls,
-        "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary",
+        `${SVC_PREFIX}/RetrieveUserQuotaSummary`,
         { metadata: METADATA, forceRefresh: true },
         6000
       ).catch((err) => {
@@ -534,7 +530,7 @@ class QuotaClient {
             port,
             csrfToken,
             useTls,
-            "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary",
+            `${SVC_PREFIX}/RetrieveUserQuotaSummary`,
             { metadata: METADATA },
             6000
           );
@@ -544,7 +540,7 @@ class QuotaClient {
 
     const [summaryRes, statusRes] = await Promise.allSettled([
       fetchSummary(),
-      postJson(port, csrfToken, useTls, "/exa.language_server_pb.LanguageServerService/GetUserStatus", { metadata: METADATA }, 4000),
+      postJson(port, csrfToken, useTls, `${SVC_PREFIX}/GetUserStatus`, { metadata: METADATA }, 4000),
     ]);
 
     if (summaryRes.status === "rejected" && statusRes.status === "rejected") {
@@ -585,10 +581,4 @@ class QuotaClient {
   }
 }
 
-module.exports = {
-  QuotaClient,
-  detectConnection,
-  extractUsageFromResponses,
-  postJson,
-  METADATA,
-};
+module.exports = { QuotaClient };
