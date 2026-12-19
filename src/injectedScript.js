@@ -1,6 +1,6 @@
 "use strict";
 
-const COMPOSER_SCRIPT_VER = 136;
+const COMPOSER_SCRIPT_VER = 139;
 
 function buildComposerInjectedJs() {
   return `(() => {
@@ -707,51 +707,36 @@ function buildComposerInjectedJs() {
 
   function extractLineSuffixFromMentionNode(node) {
     if (!node || typeof node !== "object") return "";
-    const toPosInt = (v) => {
-      if (v === null || v === undefined || v === "") return 0;
+    const toInt = (v) => {
+      if (v === null || v === undefined || v === "") return -1;
       const n = Number(v);
-      return Number.isInteger(n) && n > 0 ? n : 0;
+      return Number.isInteger(n) && n >= 0 ? n : -1;
     };
-    const fmtRange = (s, e) => {
-      if (!s) return "";
-      return (e && e > s) ? ("#L" + s + "-L" + e) : ("#L" + s);
-    };
-    const findTagInStrings = (obj, depth) => {
-      if (!obj || typeof obj !== "object" || depth > 5) return "";
-      for (const k of ["label", "displayName", "name", "title", "text", "value", "absoluteUri", "uri"]) {
-        if (typeof obj[k] === "string") {
-          const m = obj[k].match(/#L(\\d+)(?:-L?(\\d+))?/i);
-          if (m) return fmtRange(toPosInt(m[1]), toPosInt(m[2]));
-        }
-      }
-      for (const k of Object.keys(obj)) {
-        const v = obj[k];
-        if (v && typeof v === "object") {
-          const found = findTagInStrings(v, depth + 1);
-          if (found) return found;
-        }
-      }
-      return "";
+    const fmtRange = (s1, e1) => {
+      if (s1 <= 0) return "";
+      return (e1 > s1) ? ("#L" + s1 + "-L" + e1) : ("#L" + s1);
     };
     const findRange = (obj, depth) => {
       if (!obj || typeof obj !== "object" || depth > 5) return "";
-      const pairs = [
-        ["startLine", "endLine"],
-        ["startLineNumber", "endLineNumber"],
-        ["lineStart", "lineEnd"],
-        ["fromLine", "toLine"],
-      ];
-      for (const [sk, ek] of pairs) {
-        const s = toPosInt(obj[sk]);
-        if (s) return fmtRange(s, toPosInt(obj[ek]));
+      if (obj.fileLineRange && typeof obj.fileLineRange === "object") {
+        const flr = obj.fileLineRange;
+        const s0 = toInt(flr.startLine);
+        const e0 = toInt(flr.endLine);
+        if (s0 >= 0) {
+          const s1 = s0 + 1;
+          const e1 = e0 >= s1 ? e0 : s1;
+          return fmtRange(s1, e1);
+        }
       }
-      const single = toPosInt(obj.lineNumber) || toPosInt(obj.line);
-      if (single) return fmtRange(single, 0);
-      if (obj.start && typeof obj.start === "object") {
-        const s = toPosInt(obj.start.lineNumber) || toPosInt(obj.start.line);
-        const e = obj.end && typeof obj.end === "object" ? (toPosInt(obj.end.lineNumber) || toPosInt(obj.end.line)) : 0;
-        if (s) return fmtRange(s, e);
+      const s0 = toInt(obj.startLine);
+      if (s0 >= 0) {
+        const e0 = toInt(obj.endLine);
+        const s1 = s0 + 1;
+        const e1 = e0 >= s1 ? e0 : s1;
+        return fmtRange(s1, e1);
       }
+      const sn = toInt(obj.startLineNumber);
+      if (sn > 0) return fmtRange(sn, toInt(obj.endLineNumber));
       for (const k of Object.keys(obj)) {
         const v = obj[k];
         if (v && typeof v === "object") {
@@ -768,14 +753,47 @@ function buildComposerInjectedJs() {
     if (node.data && typeof node.data === "object") roots.push(node.data);
     roots.push(node);
     for (const r of roots) {
-      const tag = findTagInStrings(r, 0);
-      if (tag) return tag;
-    }
-    for (const r of roots) {
       const rng = findRange(r, 0);
       if (rng) return rng;
     }
     return "";
+  }
+
+  function detectExternalAttachments(inp) {
+    try {
+      const root = findPaneRoot(inp);
+      if (!root) return 0;
+      const inpRect = inp.getBoundingClientRect();
+      const imgItems = [];
+      for (const img of root.querySelectorAll("img")) {
+        if (inp.contains(img)) continue;
+        const r = img.getBoundingClientRect();
+        if (r.width >= 24 && r.height >= 24 && r.bottom <= inpRect.top + 8) {
+          imgItems.push({ el: img, rect: r });
+        }
+      }
+      let extraBtns = 0;
+      for (const btn of root.querySelectorAll('button[aria-label]')) {
+        if (inp.contains(btn)) continue;
+        if (btn.classList.contains("ah-timer-btn") || btn.classList.contains("ah-sound-btn")) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || r.bottom > inpRect.top + 8) continue;
+        const al = String(btn.getAttribute("aria-label") || "").toLowerCase();
+        const isPanelClose = al.includes("side") || al.includes("panel") || al.includes("dialog") || al.includes("modal") || al.includes("chat");
+        const isRm = !isPanelClose && (al.includes("remove") || al.includes("delete") || al.includes("close") || al.includes("削除"));
+        if (!isRm) continue;
+        const p = btn.parentElement;
+        const dupImg = imgItems.some(({ el, rect: ir }) => {
+          const near = r.left <= ir.right + 8 && r.right >= ir.left - 8 && r.top <= ir.bottom + 8 && r.bottom >= ir.top - 8;
+          const sameParent = Boolean(p && p !== root && !p.contains(inp) && p.contains(el));
+          return near || sameParent;
+        });
+        if (!dupImg) extraBtns++;
+      }
+      return imgItems.length + extraBtns;
+    } catch (_) {
+      return 0;
+    }
   }
 
   function extractComposerTextForApp(inp, applyMask) {
@@ -800,7 +818,10 @@ function buildComposerInjectedJs() {
           const uri = extractUriFromMentionNode(n);
           if (uri) {
             const winPath = fileUriToWinPath(uri);
-            const lineSuf = /#L\\d+/i.test(winPath) ? "" : extractLineSuffixFromMentionNode(n);
+            let lineSuf = "";
+            try {
+              if (!/#L\\d+/i.test(winPath)) lineSuf = extractLineSuffixFromMentionNode(n);
+            } catch (_) {}
             return winPath + lineSuf;
           }
         }
@@ -819,8 +840,13 @@ function buildComposerInjectedJs() {
     if (!inp || !inp.isConnected) return;
 
     if (cfg.sendToGeminiApp) {
-      const outText = extractComposerTextForApp(inp, Boolean(cfg.guardInput));
-      if (!outText.trim()) return;
+      let outText = extractComposerTextForApp(inp, Boolean(cfg.guardInput));
+      const extAttCount = detectExternalAttachments(inp);
+      if (!outText.trim() && extAttCount === 0) return;
+      if (extAttCount > 0) {
+        const tag = "[ATT:" + extAttCount + "]";
+        outText = outText.trim() ? (outText + "\\n" + tag) : tag;
+      }
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!appContextAttached) {

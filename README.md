@@ -26,7 +26,7 @@ An all-in-one utility extension for Antigravity IDE (v1.0.6).
 - **Chat Composer Slim Split Bar**:
   - Left 15%: instant view, add, and delete for `.agents/anti-helper/words.json` (masked-word list, with a quick open-file icon).
   - Center 70%: 3-level display of agent internal reasoning (`thinking`). In Japanese UI mode, thinking logs are automatically translated using a free translation API (the translation cache is stored alongside your chat history so deleting a conversation removes it automatically; translation may be skipped or delayed if the free API's rate limit is reached).
-  - Right 15%: **Gemini Desktop App Send Toggle**. When active, messages are sent to the running Gemini Desktop App instead of the IDE with Input Guard applied (dragged file references are passed through as-is).
+  - Right 15%: **Gemini Desktop App Send Toggle**. When active, messages are sent to the running Gemini Desktop App instead of the IDE with Input Guard applied (dragged file references and line numbers are passed through as-is; attachments outside the input box such as images cannot be forwarded, though the app is notified that attachments were present).
     - On the first send, a **Send Initial Context** dialog lets you choose which settings to include (**Ctrl+Click** to reset, resend updated settings, or fully disconnect):
       1. **MCP**: runs selected MCP servers through a persistent IDE bridge for fast calls without approval prompts (heavy calls over `10s` switch to async automatically).
       2. **Workspace Local Settings** (shared by reference): workspace skills and rules.

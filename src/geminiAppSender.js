@@ -241,6 +241,9 @@ function generateForAppMd(wsRoot, selection = null) {
   lines.push(`Generated: ${new Date().toISOString()}`);
   if (wsRoot) lines.push(`Workspace: ${wsRoot}`);
   lines.push("");
+  lines.push("## Unforwarded Attachments");
+  lines.push("- If a user message contains `[ATT:N]` (where `N` is a count), `N` attachment(s) in the IDE input box could not be forwarded automatically. Tell the user clearly and ask them to attach/send them directly from the Gemini App input box.");
+  lines.push("");
 
   // 1. Global GEMINI.md (embedded content, if selected)
   if (includeGlobalGemini) {
