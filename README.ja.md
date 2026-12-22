@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-Antigravity IDE 向けの統合ユーティリティ拡張機能です（v1.0.6）。
+Antigravity IDE 向けの統合ユーティリティ拡張機能です（v1.0.7）。
 
 ![Anti Helper パネル画面](./clip_ja.jpg)
 
@@ -117,6 +117,7 @@ npx @vscode/vsce package
 
 - **`.agents/anti-helper/words.json`**：マスク対象語句リスト（直接編集して語句を追記・整理するだけで、入力保護・出力保護の双方に即時反映されます）。
 - その他の設定・管理ファイル（区切り文字・入出力フック・Gemini アプリ連携の MCP 待機時間設定など）はワークスペース内で自動的に生成・管理されるため、普段は保存先を意識せず利用できます。詳細を確認・変更したい場合は、Antigravity IDE に聞けばそのまま参照・編集できます。
+- 出力保護フック（`restore.js`）の1ステップ制御・拡張設定・CLI オプションの詳細は [RESTORE_SPEC.ja.md](./RESTORE_SPEC.ja.md) を参照してください。
 
 ---
 

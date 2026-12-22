@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-An all-in-one utility extension for Antigravity IDE (v1.0.6).
+An all-in-one utility extension for Antigravity IDE (v1.0.7).
 
 ![Anti Helper Panel Overview](./clip.jpg)
 
@@ -117,6 +117,7 @@ npx @vscode/vsce package
 
 - **`.agents/anti-helper/words.json`**: Target masked-word list (editing it directly immediately applies to both Input Guard and Output Guard).
 - All other configuration files (delimiters, input/output hooks, and Gemini App / MCP timeout settings) are generated and managed automatically inside your workspace—no manual path management is required. Whenever you want to inspect or customize them directly, simply ask Antigravity IDE.
+- For one-step inline controls, extended config options, and CLI utilities of the output guard hook (`restore.js`), see [RESTORE_SPEC.md](./RESTORE_SPEC.md).
 
 ---
 
