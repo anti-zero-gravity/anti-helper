@@ -4,7 +4,7 @@
 
 # Anti Helper
 
-An all-in-one utility extension for Antigravity IDE (v1.0.7).
+An all-in-one utility extension for Antigravity IDE (v1.0.8).
 
 ![Anti Helper Panel Overview](./clip.jpg)
 
@@ -34,7 +34,7 @@ An all-in-one utility extension for Antigravity IDE (v1.0.7).
          - **Global Skill Tip**: Without extra instructions, the IDE creates global skills and their scripts inside its own hidden settings folder, which Gemini App cannot read. To share them with Gemini App, place only the script files inside a connected folder and call them from the skill (you can ask Antigravity IDE to migrate existing skills and add a rule for future ones). For tools that read internal IDE logs or need external network access without prompts, wrap them as an **MCP server** so they run smoothly through the persistent bridge.
   - **Side Question (Side Chat) behavior**: The Gemini Desktop App send toggle and Input/Output Guard settings are shared with the main chat. Thinking translation and display apply only to the main chat.
 - **Auto-Mask on Send (Input Guard), Output Hook Management & Cache Keepalive Timer**:
-  - **Input Guard** automatically inserts delimiters into registered terms before sending chat messages, while **Output Guard** strips delimiters **in memory** before writing clean text directly to disk rather than rewriting files afterward.
+  - **Input Guard** automatically inserts delimiters into registered terms before sending chat messages, while **Output Guard** strips delimiters **in memory** before writing clean text directly to disk (`write_file` / `edit_file`) and automatically masks registered terms when reading files back (`read_file`).
   - **Cache Keepalive Timer**: Defaults to `280` seconds (accepts up to 4 digits) to beat the ~5-minute inactivity disconnect during peak server hours. When the timer expires with no user input, it automatically sends `"Reply OK"` and resets to `0s` to keep your prompt cache warm even while unattended (also runs independently on Side Question panes within the same window).
 
 ---
@@ -116,8 +116,25 @@ npx @vscode/vsce package
 ## Settings & Managed Files
 
 - **`.agents/anti-helper/words.json`**: Target masked-word list (editing it directly immediately applies to both Input Guard and Output Guard).
-- All other configuration files (delimiters, input/output hooks, and Gemini App / MCP timeout settings) are generated and managed automatically inside your workspace—no manual path management is required. Whenever you want to inspect or customize them directly, simply ask Antigravity IDE.
-- For one-step inline controls, extended config options, and CLI utilities of the output guard hook (`restore.js`), see [RESTORE_SPEC.md](./RESTORE_SPEC.md).
+- **`.agents/anti-helper/anti_helper.config.json`**: Delimiter setting (`"delimiter"`, automatically synced with the extension UI).
+- All other managed files (input/output hooks and Gemini App / MCP timeout settings) are generated and managed automatically inside your workspace—no manual path management is required. Whenever you want to inspect or customize them directly, simply ask Antigravity IDE.
+- For one-step bypass controls (`@0` on line 1 / `/./` in paths) and zero-dependency Node CLI utilities (`--stdin-mask` / `--extract` / `--check-dict`) of the output/read guard hook (`restore.js`), see [RESTORE_SPEC.md](./RESTORE_SPEC.md).
+
+### Replacement Filter Safety (Orchestrator & Subagent Ready)
+
+1. **No interference with AI coordination**: Filtering runs only when reading or saving files, never disrupting plan handoffs or messages between a planner AI and executor / subagent models.
+2. **Zero file conflicts or leftover masks**: Conversion happens purely in memory while files on disk always stay in clean plain text—so parallel agents, quota stops, or restarts never leave corrupted or half-masked files behind.
+3. **Automatic masked/plain matching across AIs**: Even if a planner AI quotes masked text (e.g., `co_term` / `共_起_語`) and an executor AI uses it directly when editing (or uses plain text), the save hook aligns both automatically to prevent match errors.
+4. **Clean handling on protected rule files**: If an AI unnecessarily prepends the one-time disable marker (`@0`) when editing protected configuration Markdown files, only that header line is stripped while keeping the file contents intact.
+
+---
+
+## Changelog
+
+- **v1.0.8**: Streamlined the output/read replacement filter (`restore.js`) around KISS / DRY / YAGNI—removing unused experimental options from v1.0.7's Orchestrator/subagent filter trial while keeping the proven core hooks, 1-step bypasses, and zero-dependency Node CLI helpers. Also compressed the public rule template (`doc/agents_md_guide.md`) by ~50% to reduce per-turn prompt token usage.
+- **v1.0.7**: Added 1-step bypass controls, helper CLI utilities, and `RESTORE_SPEC` documentation to `restore.js`.
+- **v1.0.6**: Added per-workspace memory for the Gemini Desktop App initial context dialog and fixed sender issues.
+- **v1.0.5**: Added Gemini Desktop App send toggle and persistent MCP bridge integration.
 
 ---
 
